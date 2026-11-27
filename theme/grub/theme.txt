@@ -31,16 +31,18 @@ terminal-box: "menu_*.png"
 
 + boot_menu {
     left = 50%-330
-    top = 34%
+    top = 33%
     width = 660
-    height = 46%
-    item_font = "Inter Regular 18"
-    selected_item_font = "Inter Bold 18"
+    height = 48%
+    item_font = "Inter Regular 20"
+    selected_item_font = "Inter Bold 20"
     item_color = "#c9cde0"
     selected_item_color = "#ffffff"
-    item_height = 48
+    # the selection pill's rounded pieces are drawn 12 px outside the item box, so
+    # the gap between items must leave room for them (2 x 12)
+    item_height = 38
     item_padding = 22
-    item_spacing = 6
+    item_spacing = 24
     icon_width = 0
     icon_height = 0
     item_icon_space = 0
@@ -49,22 +51,10 @@ terminal-box: "menu_*.png"
     scrollbar = false
 }
 
-+ progress_bar {
-    id = "__timeout__"
-    left = 50%-150
-    top = 84%
-    width = 300
-    height = 6
-    show_text = false
-    bg_color = "#26304f"
-    fg_color = "#f2683a"
-    border_color = "#26304f"
-}
-
 + label {
     id = "__timeout__"
     left = 0
-    top = 84%+16
+    top = 89%
     width = 100%
     align = "center"
     font = "Inter Regular 14"
@@ -72,9 +62,10 @@ terminal-box: "menu_*.png"
     text = "Starting in %d seconds"
 }
 
+
 + label {
     left = 0
-    top = 93%
+    top = 94%
     width = 100%
     align = "center"
     font = "Inter Regular 14"

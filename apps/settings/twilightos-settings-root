@@ -1,0 +1,54 @@
+#!/bin/sh
+# TwilightOS Settings: the few changes that need root. Run only through pkexec
+# (polkit asks for an administrator password first, see org.twilightos.settings.policy).
+#
+#   autologin <user>|off        automatic sign-in (SDDM)
+#   firewall on|off             ufw
+#   printer-add <name>          add a network printer found by CUPS (driverless IPP)
+#   printer-remove <name>
+set -eu
+[ "$(id -u)" = 0 ] || { echo "run through pkexec" >&2; exit 1; }
+cmd=${1:-}; arg=${2:-}
+
+valid_user() { echo "$1" | grep -Eq '^[a-z_][a-z0-9_-]{0,30}$' && id "$1" >/dev/null 2>&1; }
+valid_name() { echo "$1" | grep -Eq '^[A-Za-z0-9_.@-]{1,127}$'; }
+
+case "$cmd" in
+autologin)
+    f=/etc/sddm.conf.d/20-autologin.conf
+    if [ "$arg" = off ]; then
+        rm -f "$f"
+    else
+        valid_user "$arg" || { echo "unknown user" >&2; exit 2; }
+        printf '[Autologin]\nUser=%s\nSession=plasma\nRelogin=false\n' "$arg" > "$f"
+        chmod 644 "$f"
+    fi
+    ;;
+firewall)
+    command -v ufw >/dev/null || { echo "The firewall is not installed" >&2; exit 2; }
+    if [ "$arg" = on ]; then
+        ufw default deny incoming >/dev/null
+        ufw default allow outgoing >/dev/null
+        ufw --force enable >/dev/null
+        systemctl enable ufw.service >/dev/null 2>&1 || true
+    else
+        ufw --force disable >/dev/null
+        systemctl disable ufw.service >/dev/null 2>&1 || true
+    fi
+    ;;
+printer-add)
+    valid_name "$arg" || { echo "bad printer name" >&2; exit 2; }
+    uri=$(lpstat -e -v 2>/dev/null | awk -v n="$arg" '$1 == n {print $2; exit}')
+    [ -n "$uri" ] || uri=$(lpinfo -v 2>/dev/null | awk -v n="$arg" 'index($2, n) {print $2; exit}')
+    [ -n "$uri" ] || { echo "Printer not found on the network" >&2; exit 2; }
+    lpadmin -p "$arg" -E -v "$uri" -m everywhere
+    ;;
+printer-remove)
+    valid_name "$arg" || { echo "bad printer name" >&2; exit 2; }
+    lpadmin -x "$arg"
+    ;;
+*)
+    echo "usage: twilightos-settings-root autologin|firewall|printer-add|printer-remove ..." >&2
+    exit 2
+    ;;
+esac

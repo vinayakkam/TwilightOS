@@ -60,8 +60,11 @@ PlasmoidItem {
     function act(args) { sh.run(args, () => refreshLater.restart()); }
     function open(cmd) { sh.run("open " + cmd); root.expanded = false; }
     Timer { id: refreshLater; interval: 700; onTriggered: root.refresh() }
+    onExpandedChanged: if (expanded) refresh()
+    // Win+A opens Quick Settings, like Windows (only if the user has not chosen another)
+    Component.onCompleted: if (Plasmoid.globalShortcut.toString() === "") Plasmoid.globalShortcut = "Meta+A"
     Timer {
-        interval: root.expanded ? 2500 : 8000
+        interval: root.expanded ? 3000 : 120000  // the status script spawns several tools; rare when closed (opening refreshes at once)
         running: true
         repeat: true
         triggeredOnStart: true
@@ -112,9 +115,9 @@ PlasmoidItem {
             id: icons
             anchors.centerIn: parent
             spacing: 10
-            Kirigami.Icon { source: root.netIcon; isMask: true; color: root.textColor; implicitWidth: 16; implicitHeight: 16 }
-            Kirigami.Icon { source: root.volIcon; isMask: true; color: root.textColor; implicitWidth: 16; implicitHeight: 16 }
-            Kirigami.Icon { visible: root.batIcon !== ""; source: root.batIcon; isMask: true; color: root.textColor; implicitWidth: 18; implicitHeight: 18 }
+            Kirigami.Icon { source: root.netIcon; isMask: true; color: root.textColor; implicitWidth: 18; implicitHeight: 18; Layout.alignment: Qt.AlignVCenter }
+            Kirigami.Icon { source: root.volIcon; isMask: true; color: root.textColor; implicitWidth: 18; implicitHeight: 18; Layout.alignment: Qt.AlignVCenter }
+            Kirigami.Icon { visible: root.batIcon !== ""; source: root.batIcon; isMask: true; color: root.textColor; implicitWidth: 18; implicitHeight: 18; Layout.alignment: Qt.AlignVCenter }
         }
     }
 

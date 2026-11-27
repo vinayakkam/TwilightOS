@@ -167,6 +167,9 @@ log "Installing TwilightOS Settings"
 install -Dm644 "$REPO/apps/settings/Main.qml" "$AIR/usr/share/twilightos/settings/Main.qml"
 install -Dm755 "$REPO/apps/settings/twilightos-settings" "$AIR/usr/local/bin/twilightos-settings"
 install -Dm755 "$REPO/apps/settings/twilightos-settings-helper" "$AIR/usr/local/bin/twilightos-settings-helper"
+install -Dm755 "$REPO/apps/settings/twilightos-settings-pages" "$AIR/usr/local/bin/twilightos-settings-pages"
+install -Dm755 "$REPO/apps/settings/twilightos-settings-root" "$AIR/usr/local/bin/twilightos-settings-root"
+install -Dm644 "$REPO/apps/settings/org.twilightos.settings.policy" "$AIR/usr/share/polkit-1/actions/org.twilightos.settings.policy"
 install -Dm644 "$REPO/apps/settings/org.twilightos.settings.desktop" "$AIR/usr/share/applications/org.twilightos.settings.desktop"
 echo "0.1" > "$AIR/usr/share/twilightos/version"
 
@@ -210,11 +213,18 @@ chown -R root:root "$AIR/usr/share" "$AIR/etc/xdg" "$AIR/etc/skel"
 chmod -R u+rwX,go+rX,go-w "$AIR/usr/share" "$AIR/etc/xdg" "$AIR/etc/skel"
 
 log "Running mkarchiso (this takes a while)"
-args=(-v -w "$WORK_ROOT/work" -o "$OUT_DIR")
+# build into WSL first: a VM that still has the old ISO open on D: would make the
+# final write fail without a clear error
+rm -rf "$WORK_ROOT/isoout"
+args=(-v -w "$WORK_ROOT/work" -o "$WORK_ROOT/isoout")
 [[ "$KEEP_WORK" == 1 ]] || args+=(-r)
 mkarchiso "${args[@]}" "$PROFILE"
 
+built="$(ls -t "$WORK_ROOT"/isoout/twilightos-*.iso | head -n1)"
+mkdir -p "$OUT_DIR"
+rm -f "$OUT_DIR/$(basename "$built")" || die "cannot replace $OUT_DIR/$(basename "$built") (is a VM using it?)"
+cp "$built" "$OUT_DIR/" && rm -rf "$WORK_ROOT/isoout"
 log "Done"
-iso="$(ls -t "$OUT_DIR"/twilightos-*.iso | head -n1)"
+iso="$OUT_DIR/$(basename "$built")"
 ls -lh "$iso"
 (cd "$(dirname "$iso")" && sha256sum "$(basename "$iso")" | tee "$(basename "$iso").sha256")

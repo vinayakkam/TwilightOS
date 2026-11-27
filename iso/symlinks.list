@@ -27,6 +27,7 @@
 /etc/systemd/user/plasma-xembedsniproxy.service                      /dev/null
 /etc/systemd/user/plasma-gmenudbusmenuproxy.service                  /dev/null
 /etc/systemd/user/app-org.kde.kdeconnect.daemon@autostart.service    /dev/null
+/etc/systemd/user/xdg-desktop-portal-gtk.service                       /dev/null
 
 # Live-medium helpers from releng
 /etc/systemd/system/multi-user.target.wants/pacman-init.service      ../pacman-init.service
@@ -41,3 +42,4 @@
 /etc/systemd/system/multi-user.target.wants/hv_fcopy_daemon.service  /usr/lib/systemd/system/hv_fcopy_daemon.service
 /etc/systemd/system/multi-user.target.wants/hv_kvp_daemon.service    /usr/lib/systemd/system/hv_kvp_daemon.service
 /etc/systemd/system/multi-user.target.wants/hv_vss_daemon.service    /usr/lib/systemd/system/hv_vss_daemon.service
+/etc/systemd/system/sockets.target.wants/cups.socket                  /usr/lib/systemd/system/cups.socket

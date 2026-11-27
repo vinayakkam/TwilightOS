@@ -1,6 +1,8 @@
 #!/bin/sh
 # Launch TwilightOS Settings (a QML app run by Qt's qml runtime). Optional first
-# argument opens a page: home system bluetooth network personalisation apps
-# accounts time update.
+# argument opens a page: home system bluetooth network personalisation taskbar apps
+# accounts privacy time update.
 export QT_QUICK_CONTROLS_STYLE="${QT_QUICK_CONTROLS_STYLE:-org.kde.desktop}"
-exec /usr/lib/qt6/bin/qml /usr/share/twilightos/settings/Main.qml -- "$@"
+# passwords (Wi-Fi, accounts) reach the back end through a private file in the run dir
+export QML_XHR_ALLOW_FILE_WRITE=1
+exec /usr/lib/qt6/bin/qml /usr/share/twilightos/settings/Main.qml -- "$@" "--rundir=${XDG_RUNTIME_DIR:-/tmp}"

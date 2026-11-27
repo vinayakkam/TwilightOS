@@ -6,3 +6,12 @@ _launch=Ctrl+Shift+Esc
 
 [services][org.kde.plasma-systemmonitor.desktop]
 _launch=none
+
+[services][org.twilightos.settings.desktop]
+_launch=Meta+I
+
+[services][org.kde.dolphin.desktop]
+_launch=Meta+E
+
+[services][org.kde.konsole.desktop]
+_launch=Ctrl+Alt+T

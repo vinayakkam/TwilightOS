@@ -203,13 +203,15 @@ Rectangle {
                 id: password
                 Layout.preferredWidth: 300
                 Layout.preferredHeight: 46
-                echoMode: TextInput.Password
+                property bool reveal: false
+                echoMode: reveal ? TextInput.Normal : TextInput.Password
                 placeholderText: "Password"
                 placeholderTextColor: root.subtext
                 color: root.text
                 font.family: "Inter"
                 font.pixelSize: 15
                 leftPadding: 18
+                rightPadding: 46
                 enabled: !root.busy
                 focus: true
                 background: Rectangle {
@@ -221,6 +223,30 @@ Rectangle {
                 Keys.onReturnPressed: root.login()
                 Keys.onEnterPressed: root.login()
                 Component.onCompleted: forceActiveFocus()
+
+                // show / hide the password (eye button, like Windows)
+                Item {
+                    visible: password.text.length > 0
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 30; height: 30
+                    Rectangle { anchors.fill: parent; radius: 15; color: Qt.rgba(1, 1, 1, eyeArea.containsMouse ? 0.12 : 0) }
+                    Image {
+                        anchors.centerIn: parent
+                        width: 18; height: 18
+                        sourceSize: Qt.size(36, 36)
+                        opacity: 0.8
+                        source: Qt.resolvedUrl("icons/" + (password.reveal ? "view-hidden" : "view-visible") + ".svg")
+                    }
+                    MouseArea {
+                        id: eyeArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: { password.reveal = !password.reveal; password.forceActiveFocus(); }
+                    }
+                }
             }
 
             Button {
@@ -310,7 +336,8 @@ Rectangle {
                 ToolTip.text: modelData.label
                 onClicked: modelData.act()
                 contentItem: Kirigami.Icon {
-                    source: modelData.icon
+                    // bundled: the greeter user has no icon theme to look names up in
+                    source: Qt.resolvedUrl("icons/" + modelData.icon + ".svg")
                     color: root.text
                     isMask: true
                     implicitWidth: 22

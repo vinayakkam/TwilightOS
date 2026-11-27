@@ -46,7 +46,7 @@ QQC2.ApplicationWindow {
 
     // ---------------- choices ----------------
     property int step: 0            // 0 welcome, 1 disk, 2 account, 3 ready, 4 installing, 5 done, 6 failed
-    property string locale: "en_US.UTF-8"
+    property string lang: "en_US.UTF-8"   // not "locale": the window already has one
     property string keymap: "us"
     property string timezone: "Asia/Kolkata"
     property var timezones: ["Asia/Kolkata"]
@@ -103,8 +103,9 @@ QQC2.ApplicationWindow {
         });
     }
     function size(bytes) {
-        const gb = bytes / 1e9;
-        return gb >= 1000 ? (gb / 1000).toFixed(1) + " TB" : Math.round(gb) + " GB";
+        // binary units, like Windows: a "40 GB" disk is 40 x 1024^3 bytes
+        const gb = bytes / 1073741824;
+        return gb >= 1024 ? (gb / 1024).toFixed(1) + " TB" : Math.round(gb) + " GB";
     }
 
     // user name from the full name: "Vinayak Kamath" -> "vinayak"
@@ -121,15 +122,22 @@ QQC2.ApplicationWindow {
         step = 4;
         percent = 0;
         status = "Starting";
-        // hand the password over through a private file, never on a command line
+        // Hand the password over through a file in the private runtime folder, never on
+        // a command line. (A synchronous XHR PUT to file:// silently writes nothing, so
+        // the backend starts once the asynchronous write has finished.)
         const pw = runDir + "/twilightos-setup.pw";
         const xhr = new XMLHttpRequest();
-        xhr.open("PUT", "file://" + pw, false);
+        xhr.onreadystatechange = function() {
+            if (xhr.readyState === XMLHttpRequest.DONE) app.runBackend(pw);
+        };
+        xhr.open("PUT", "file://" + pw);
         xhr.send(passField.text + "\n");
+    }
+    function runBackend(pw) {
         const cmd = "umask 077; sudo -n " + backend
             + " --disk " + q(disk) + " --user " + q(userField.text) + " --fullname " + q(nameField.text.trim())
             + " --hostname " + q(hostField.text) + " --timezone " + q(timezone)
-            + " --locale " + q(locale) + " --keymap " + q(keymap)
+            + " --locale " + q(lang) + " --keymap " + q(keymap)
             + " < " + q(pw) + " 2>&1; rc=$?; rm -f " + q(pw) + "; exit $rc";
         sh.run(cmd, (out, code) => {
             if (code !== 0) { app.status = out || "Setup could not start."; app.step = 6; }
@@ -187,10 +195,25 @@ QQC2.ApplicationWindow {
         opacity: enabledState ? 1 : 0.45
         color: primary ? (ma.containsMouse && enabledState ? Qt.lighter(app.accent, 1.08) : app.accent)
                        : (ma.containsMouse && enabledState ? Qt.rgba(app.textColor.r, app.textColor.g, app.textColor.b, 0.1) : app.card)
-        border.color: primary ? "transparent" : app.border
+        border.color: activeFocus ? app.textColor : primary ? "transparent" : app.border
+        border.width: activeFocus ? 2 : 1
+        activeFocusOnTab: visible && enabledState
+        Keys.onReturnPressed: if (enabledState) clicked()
+        Keys.onEnterPressed: if (enabledState) clicked()
+        Keys.onSpacePressed: if (enabledState) clicked()
         Text { id: label; anchors.centerIn: parent; text: b.text; color: b.primary ? "#ffffff" : app.textColor; font.family: "Inter"; font.pixelSize: 14; font.weight: Font.DemiBold }
         MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; cursorShape: b.enabledState ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: if (b.enabledState) b.clicked() }
     }
+
+    // ---------------- keyboard: Alt+N next / install, Alt+B back ----------------
+    readonly property bool canNext: step === 0 || (step === 1 && disk !== "") || (step === 2 && accountOk) || step === 3
+    function goNext() {
+        if (step > 3 || !canNext) return;
+        if (step === 3) startInstall(); else step++;
+    }
+    onStepChanged: if (step === 2) nameField.forceActiveFocus()
+    Shortcut { sequence: "Alt+N"; enabled: app.step <= 3; onActivated: app.goNext() }
+    Shortcut { sequence: "Alt+B"; enabled: app.step >= 1 && app.step <= 3; onActivated: app.step-- }
     component Choice: QQC2.ComboBox {
         Layout.fillWidth: true
         Layout.maximumWidth: 420
@@ -274,8 +297,8 @@ QQC2.ApplicationWindow {
                     FieldLabel { text: "Language" }
                     Choice {
                         model: app.locales.map(l => l[1])
-                        currentIndex: Math.max(0, app.locales.findIndex(l => l[0] === app.locale))
-                        onActivated: (i) => app.locale = app.locales[i][0]
+                        currentIndex: Math.max(0, app.locales.findIndex(l => l[0] === app.lang))
+                        onActivated: (i) => app.lang = app.locales[i][0]
                     }
                     FieldLabel { text: "Time zone" }
                     Choice {
@@ -340,8 +363,8 @@ QQC2.ApplicationWindow {
                         Kirigami.Icon { source: "dialog-warning"; Layout.preferredWidth: 20; Layout.preferredHeight: 20; color: app.danger; isMask: true }
                         Body { text: "All files, apps and other systems on " + app.disk + " will be permanently deleted."; color: app.danger }
                     }
+                    Button { text: "Refresh"; Layout.topMargin: 4; onClicked: app.loadDisks() }
                     Item { Layout.fillHeight: true }
-                    Button { text: "Refresh"; onClicked: app.loadDisks() }
                 }
 
                 // 2 ---- account
@@ -421,7 +444,7 @@ QQC2.ApplicationWindow {
                                     ["Disk layout", "EFI system partition + btrfs with snapshots"],
                                     ["Account", nameField.text.trim() + "  (" + userField.text + ")"],
                                     ["Computer name", hostField.text],
-                                    ["Language", (app.locales.find(l => l[0] === app.locale) || ["", app.locale])[1]],
+                                    ["Language", (app.locales.find(l => l[0] === app.lang) || ["", app.lang])[1]],
                                     ["Time zone", app.timezone],
                                     ["Keyboard", (app.keymaps.find(k => k[0] === app.keymap) || ["", app.keymap])[1]],
                                     ["Boot menu", "TwilightOS bootloader (GRUB)"]]
@@ -520,8 +543,8 @@ QQC2.ApplicationWindow {
                     primary: true
                     visible: app.step <= 3
                     text: app.step === 3 ? "Install" : "Next"
-                    enabledState: app.step === 0 || (app.step === 1 && app.disk !== "") || (app.step === 2 && app.accountOk) || app.step === 3
-                    onClicked: app.step === 3 ? app.startInstall() : app.step++
+                    enabledState: app.canNext
+                    onClicked: app.goNext()
                 }
                 Button {
                     primary: true

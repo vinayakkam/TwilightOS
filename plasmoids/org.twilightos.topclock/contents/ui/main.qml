@@ -7,6 +7,7 @@
 
 import QtQuick
 import QtQuick.Layouts
+import QtCore
 
 import org.kde.plasma.plasmoid
 import org.kde.plasma.workspace.calendar as PlasmaCalendar
@@ -24,11 +25,34 @@ PlasmoidItem {
     toolTipSubText: ""
 
     property date now: new Date()
+
+    // Settings > Time & language > Date & time writes ~/.config/twilightosrc [Clock]
+    property bool use24: true
+    property bool seconds: false
+    function readPrefs() {
+        const x = new XMLHttpRequest();   // file reads allowed by QML_XHR_ALLOW_FILE_READ (plasma env)
+        x.open("GET", StandardPaths.writableLocation(StandardPaths.ConfigLocation) + "/twilightosrc", false);
+        try { x.send(); } catch (e) { return; }
+        const t = x.responseText || "";
+        const get = (k, d) => { const m = t.match(new RegExp("^" + k + "=(true|false)", "m")); return m ? m[1] === "true" : d; };
+        use24 = get("Use24Hour", true);
+        seconds = get("ShowSeconds", false);
+    }
+    readonly property string timeFormat: (use24 ? "HH:mm" : "h:mm AP") .replace("mm", seconds ? "mm:ss" : "mm")
+
+    // Wake once a minute, right after the minute turns (every second only if the
+    // user asked for seconds).
     Timer {
-        interval: 1000
+        id: tick
         running: true
-        repeat: true
-        onTriggered: { const d = new Date(); if (d.getMinutes() !== root.now.getMinutes()) root.now = d; }
+        interval: 1000
+        onTriggered: {
+            root.now = new Date();
+            root.readPrefs();
+            interval = root.seconds ? 1000 - root.now.getMilliseconds() + 20
+                                    : 60000 - (root.now.getSeconds() * 1000 + root.now.getMilliseconds()) + 50;
+            restart();
+        }
     }
 
     compactRepresentation: MouseArea {
@@ -60,7 +84,7 @@ PlasmoidItem {
                 font.weight: Font.Medium
             }
             Text {
-                text: Qt.formatTime(root.now, Qt.locale().timeFormat(Locale.ShortFormat).replace(/:ss/, ""))
+                text: Qt.formatTime(root.now, root.timeFormat)
                 color: root.textColor
                 font.family: "Inter"
                 font.pixelSize: 13

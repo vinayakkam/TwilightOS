@@ -15,6 +15,7 @@ import QtQuick.Window
 import org.kde.kirigami as Kirigami
 import org.kde.coreaddons as KCoreAddons
 import org.kde.plasma.plasma5support as P5Support
+import QtQuick.Dialogs as Dialogs
 
 QQC2.ApplicationWindow {
     id: app
@@ -45,10 +46,23 @@ QQC2.ApplicationWindow {
     readonly property color accent2: Qt.lighter(accent, 1.3)
     readonly property string helper: "/usr/local/bin/twilightos-settings-helper"
 
+    readonly property string pagesHelper: "/usr/local/bin/twilightos-settings-pages"
+    readonly property string runDir: {
+        const a = Qt.application.arguments;
+        for (let i = 0; i < a.length; i++) if (a[i].startsWith("--rundir=")) return a[i].slice(9);
+        return "/tmp";
+    }
+    // detail page inside the current page ("" = the page itself), e.g. "display"
+    property string sub: ""
+    property string subArg: ""
+    onPageChanged: { sub = ""; subArg = ""; }
+    function go(id, arg) { subArg = arg || ""; sub = id; }
+
     property string page: {
         const a = Qt.application.arguments;
         const known = ["home", "system", "bluetooth", "network", "personalisation", "taskbar", "apps", "accounts", "privacy", "time", "update"];
-        for (let i = 0; i < a.length; i++) if (known.includes(a[i])) return a[i];
+        // "system" or a deep link like "system/display"
+        for (let i = 0; i < a.length; i++) { const p = a[i].split("/")[0]; if (known.includes(p)) return p; }
         return "home";
     }
 
@@ -93,6 +107,60 @@ QQC2.ApplicationWindow {
             connectSource(src);
         }
     }
+    P5Support.DataSource {
+        id: ph
+        engine: "executable"
+        property int seq: 0
+        property var callbacks: ({})
+        onNewData: (source, data) => {
+            const cb = callbacks[source];
+            delete callbacks[source];
+            disconnectSource(source);
+            let j = {};
+            try { j = JSON.parse(String(data.stdout || "{}")); } catch (e) { j = { ok: false, msg: "Something went wrong" }; }
+            if (cb) cb(j);
+        }
+        function run(args, cb) {
+            const src = app.pagesHelper + " " + args + "  # " + (++seq);
+            callbacks[src] = cb || null;
+            connectSource(src);
+        }
+    }
+    function pget(pageId, arg, cb) { ph.run("get " + pageId + (arg ? " " + q(arg) : ""), cb); }
+    // set: shows the message (if any) and calls back so the page can reload
+    function pset(pageId, key, args, cb) {
+        ph.run("set " + pageId + " " + key + " " + (args || []).map(a => q(a)).join(" "), j => {
+            if (j.msg) app.toast(j.msg, !j.ok);
+            else if (!j.ok) app.toast("Couldn't change that setting", true);
+            if (cb) cb(j);
+        });
+    }
+    // Hand a password to the back end through a private file (never a command line).
+    // A synchronous XHR PUT to file:// silently writes nothing, so wait for the async one.
+    function withSecret(text, cb) {
+        const f = runDir + "/twilightos-settings-" + Date.now() + ".pw";
+        const x = new XMLHttpRequest();
+        x.onreadystatechange = function() { if (x.readyState === XMLHttpRequest.DONE) cb(f); };
+        x.open("PUT", "file://" + f);
+        x.send(text);
+    }
+
+    // Wi-Fi: connect in place (a password row appears for secured networks)
+    property string wifiTarget: ""
+    property bool wifiSecure: false
+    function connectWifi(password) {
+        const ssid = wifiTarget;
+        const done = j => { if (j.ok) app.wifiTarget = ""; app.refresh("net"); };
+        if (password === "") pset("wifi", "connect", [ssid, ""], done);
+        else withSecret(password, f => pset("wifi", "connect", [ssid, f], done));
+    }
+
+    // ---------------- toast ----------------
+    property string toastText: ""
+    property bool toastError: false
+    function toast(t, err) { toastText = t; toastError = !!err; toastTimer.restart(); }
+    Timer { id: toastTimer; interval: 3500; onTriggered: app.toastText = "" }
+
     function kv(text) {
         const o = {};
         text.split("\n").forEach(l => { const i = l.indexOf("="); if (i > 0) o[l.slice(0, i)] = l.slice(i + 1); });
@@ -105,7 +173,6 @@ QQC2.ApplicationWindow {
         return "#" + p.map(v => v.toString(16).padStart(2, "0")).join("");
     }
     function open(cmd) { sh.run("open " + cmd); }
-    function kcm(name) { open("kcmshell6 " + name); }
 
     function refresh(which) {
         if (which === "all" || which === "sys") sh.run("sysinfo", t => app.sys = kv(t));
@@ -132,7 +199,11 @@ QQC2.ApplicationWindow {
         if (which === "all" || which === "storage") sh.run("storage-get", t => app.storage = kv(t));
         if (which === "all" || which === "panel") sh.run("panel-get", t => app.panel = kv(t));
     }
-    Component.onCompleted: refresh("all")
+    Component.onCompleted: {
+        refresh("all");
+        const link = Qt.application.arguments.find(x => /^[a-z]+\/[a-z]+$/.test(x));
+        if (link) go(link.split("/")[1]);
+    }
     Timer { interval: 8000; running: app.active; repeat: true; onTriggered: { refresh("net"); refresh("bt"); } }
 
     // ---------------- Navigation model ----------------
@@ -404,16 +475,44 @@ QQC2.ApplicationWindow {
             Layout.fillHeight: true
             spacing: 8
 
-            Label {
-                text: app.pageTitle(app.page)
-                font.pixelSize: 28
-                font.weight: Font.DemiBold
-                Layout.leftMargin: 28
+            // Title, or "Page  ›  Detail" with a back arrow (like Windows Settings)
+            RowLayout {
+                Layout.leftMargin: 20
                 Layout.topMargin: 26
                 Layout.bottomMargin: 8
+                spacing: 6
+                Rectangle {
+                    visible: app.sub !== ""
+                    Layout.preferredWidth: 36; Layout.preferredHeight: 36
+                    radius: 8
+                    color: backArea.containsMouse ? app.cardHover : "transparent"
+                    Kirigami.Icon { anchors.centerIn: parent; source: "go-previous"; isMask: true; color: app.textColor; width: 18; height: 18 }
+                    MouseArea { id: backArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: app.sub = "" }
+                }
+                Label {
+                    text: app.pageTitle(app.page)
+                    font.pixelSize: 28
+                    font.weight: Font.DemiBold
+                    color: app.sub ? app.subtext : app.textColor
+                    Layout.leftMargin: app.sub ? 0 : 8
+                    MouseArea { anchors.fill: parent; enabled: app.sub !== ""; cursorShape: Qt.PointingHandCursor; onClicked: app.sub = "" }
+                }
+                Label { visible: app.sub !== ""; text: "›"; font.pixelSize: 28; color: app.subtext }
+                Label { visible: app.sub !== ""; text: app.subTitles[app.sub] || ""; font.pixelSize: 28; font.weight: Font.DemiBold }
+            }
+
+            // Detail pages (all in this window; nothing opens KDE's settings)
+            Loader {
+                id: subLoader
+                visible: app.sub !== ""
+                active: app.sub !== ""
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                sourceComponent: app.subComponents[app.sub] || null
             }
 
             StackLayout {
+                visible: app.sub === ""
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 currentIndex: app.pages.findIndex(p => p.id === app.page)
@@ -439,7 +538,7 @@ QQC2.ApplicationWindow {
                                 Label { text: app.sys.hostname || "twilightos"; font.pixelSize: 22; font.weight: Font.DemiBold }
                                 Sub { text: (app.sys.product || "TwilightOS") + " " + (app.sys.version || "") + "  ·  Plasma " + (app.sys.plasma || "") }
                                 Sub { text: (app.sys.cpu || "") }
-                                Button { text: "Rename"; Layout.topMargin: 6; onClicked: app.kcm("kcm_about-distro") }
+                                Button { text: "Rename"; Layout.topMargin: 6; onClicked: app.go("about") }
                             }
                         }
                     }
@@ -492,7 +591,7 @@ QQC2.ApplicationWindow {
                         icon: "redshift-status-on"; title: "Night light"; subtitle: "Warmer colours to help you sleep"
                         Toggle { on: app.night; onToggled: (v) => sh.run("night-set " + v, () => app.refresh("display")) }
                     }
-                    Setting { icon: "preferences-desktop-display"; title: "Advanced display settings"; subtitle: "Resolution, refresh rate, multiple displays"; chevron: true; onClicked: app.kcm("kcm_kscreen") }
+                    Setting { icon: "preferences-desktop-display"; title: "Advanced display settings"; subtitle: "Resolution, refresh rate, multiple displays"; chevron: true; onClicked: app.go("display") }
 
                     Heading { text: "Sound" }
                     Setting {
@@ -518,7 +617,7 @@ QQC2.ApplicationWindow {
                         }
                         Label { text: (+app.mic.mic || 0) + "%"; Layout.preferredWidth: 42; font.pixelSize: 13 }
                     }
-                    Setting { icon: "audio-card"; title: "More sound settings"; subtitle: "Devices, per-app volume"; chevron: true; onClicked: app.kcm("kcm_pulseaudio") }
+                    Setting { icon: "audio-card"; title: "More sound settings"; subtitle: "Devices, per-app volume"; chevron: true; onClicked: app.go("sound") }
 
                     Heading { text: "Notifications" }
                     Setting {
@@ -526,7 +625,7 @@ QQC2.ApplicationWindow {
                         title: "Do not disturb"; subtitle: "Silence pop-up notifications (they still go to the bell)"
                         Toggle { on: app.qs.dnd === "on"; onToggled: (v) => sh.run("dnd-set " + (v ? "on" : "off"), () => app.refresh("qs")) }
                     }
-                    Setting { icon: "preferences-desktop-notification-bell"; title: "Notification settings"; subtitle: "Which apps can notify, sounds, pop-up position"; chevron: true; onClicked: app.kcm("kcm_notifications") }
+                    Setting { icon: "preferences-desktop-notification-bell"; title: "Notification settings"; subtitle: "Which apps can notify, sounds, pop-up position"; chevron: true; onClicked: app.go("notifications") }
 
                     Heading { text: "Storage" }
                     Setting {
@@ -569,7 +668,7 @@ QQC2.ApplicationWindow {
                             }
                         }
                     }
-                    Setting { icon: "preferences-system-power-management"; title: "Screen and sleep"; subtitle: "When to turn off the screen and sleep"; chevron: true; onClicked: app.kcm("kcm_powerdevilprofilesconfig") }
+                    Setting { icon: "preferences-system-power-management"; title: "Screen and sleep"; subtitle: "When to turn off the screen and sleep"; chevron: true; onClicked: app.go("power") }
 
                     Heading { text: "About" }
                     Rectangle {
@@ -606,18 +705,18 @@ QQC2.ApplicationWindow {
                         subtitle: app.bt === "none" ? "No Bluetooth adapter found" : "Discoverable as \"" + (app.sys.hostname || "twilightos") + "\""
                         Toggle { visible: app.bt !== "none"; on: app.bt === "on"; onToggled: (v) => sh.run("bt-set " + (v ? "on" : "off"), () => app.refresh("bt")) }
                     }
-                    Setting { icon: "list-add"; title: "Add device"; subtitle: "Headphones, keyboards, phones and more"; chevron: true; visible: app.bt === "on"; onClicked: app.open("bluedevil-wizard") }
+                    Setting { icon: "list-add"; title: "Add device"; subtitle: "Headphones, keyboards, phones and more"; chevron: true; visible: app.bt === "on"; onClicked: app.go("bluetooth", "scan") }
                     Heading { text: "Paired devices"; visible: app.btDevices.length > 0 }
                     Repeater {
                         model: app.btDevices
-                        delegate: Setting { required property string modelData; icon: "preferences-system-bluetooth"; title: modelData; chevron: true; onClicked: app.kcm("kcm_bluetooth") }
+                        delegate: Setting { required property string modelData; icon: "preferences-system-bluetooth"; title: modelData; chevron: true; onClicked: app.go("bluetooth") }
                     }
                     Heading { text: "Devices" }
-                    Setting { icon: "input-mouse"; title: "Mouse"; subtitle: "Pointer speed, buttons, scrolling"; chevron: true; onClicked: app.kcm("kcm_mouse") }
-                    Setting { icon: "input-touchpad"; title: "Touchpad"; subtitle: "Tap to click, gestures, natural scrolling"; chevron: true; onClicked: app.kcm("kcm_touchpad") }
-                    Setting { icon: "input-keyboard"; title: "Keyboard"; subtitle: "Layouts, repeat rate"; chevron: true; onClicked: app.kcm("kcm_keyboard") }
-                    Setting { icon: "printer"; title: "Printers & scanners"; chevron: true; onClicked: app.kcm("kcm_printer_manager") }
-                    Setting { icon: "smartphone"; title: "Phone link (KDE Connect)"; subtitle: "Share files, notifications and clipboard with your phone"; chevron: true; onClicked: app.kcm("kcm_kdeconnect") }
+                    Setting { icon: "input-mouse"; title: "Mouse"; subtitle: "Pointer speed, buttons, scrolling"; chevron: true; onClicked: app.go("mouse") }
+                    Setting { icon: "input-touchpad"; title: "Touchpad"; subtitle: "Tap to click, gestures, natural scrolling"; chevron: true; onClicked: app.go("touchpad") }
+                    Setting { icon: "input-keyboard"; title: "Keyboard"; subtitle: "Layouts, repeat rate"; chevron: true; onClicked: app.go("keyboard") }
+                    Setting { icon: "printer"; title: "Printers & scanners"; chevron: true; onClicked: app.go("printers") }
+                    Setting { icon: "smartphone"; title: "Phone link (KDE Connect)"; subtitle: "Share files, notifications and clipboard with your phone"; chevron: true; onClicked: app.go("phone") }
                 }
 
                 // ===== Network & internet =====
@@ -639,7 +738,7 @@ QQC2.ApplicationWindow {
                                 Sub { text: app.net.connection ? (app.net.type === "ethernet" ? "Ethernet  ·  Connected" : "Wi-Fi  ·  Connected") : "Choose a network below" }
                             }
                             Item { Layout.fillWidth: true }
-                            Button { text: "Properties"; onClicked: app.kcm("kcm_networkmanagement") }
+                            Button { text: "Properties"; onClicked: app.go("network") }
                         }
                     }
                     Setting {
@@ -659,12 +758,28 @@ QQC2.ApplicationWindow {
                             title: modelData.ssid
                             subtitle: (modelData.active ? "Connected  ·  " : "") + (modelData.secure ? "Secured" : "Open")
                             chevron: !modelData.active
-                            onClicked: app.kcm("kcm_networkmanagement")
+                            onClicked: if (!modelData.active) { app.wifiTarget = modelData.ssid; app.wifiSecure = modelData.secure; if (!modelData.secure) app.connectWifi(""); }
                         }
                     }
+                    Setting {
+                        visible: app.wifiTarget !== "" && app.wifiSecure
+                        icon: "network-wireless"
+                        title: "Connect to " + app.wifiTarget
+                        subtitle: "Enter the network security key"
+                        QQC2.TextField {
+                            id: wifiPw
+                            Layout.preferredWidth: 220
+                            echoMode: TextInput.Password
+                            placeholderText: "Password"
+                            onAccepted: app.connectWifi(text)
+                            onVisibleChanged: { text = ""; if (visible) forceActiveFocus(); }
+                        }
+                        Button { text: "Connect"; primary: true; onClicked: app.connectWifi(wifiPw.text) }
+                        Button { text: "Cancel"; onClicked: app.wifiTarget = "" }
+                    }
                     Heading { text: "More" }
-                    Setting { icon: "network-vpn"; title: "VPN"; chevron: true; onClicked: app.kcm("kcm_networkmanagement") }
-                    Setting { icon: "preferences-system-network-proxy"; title: "Proxy"; chevron: true; onClicked: app.kcm("kcm_proxy") }
+                    Setting { icon: "network-vpn"; title: "VPN"; subtitle: "Add and connect to VPNs (WireGuard, OpenVPN)"; chevron: true; onClicked: app.go("vpn") }
+                    Setting { icon: "preferences-system-network-proxy"; title: "Proxy"; chevron: true; onClicked: app.go("proxy") }
                 }
 
                 // ===== Personalisation =====
@@ -728,13 +843,13 @@ QQC2.ApplicationWindow {
                             }
                         }
                     }
-                    Setting { icon: "preferences-desktop-wallpaper"; title: "Browse for a picture"; subtitle: "Or right-click the desktop › Configure Desktop"; chevron: true; onClicked: app.open("dolphin \"$HOME/Pictures\"") }
+                    Setting { icon: "preferences-desktop-wallpaper"; title: "Browse for a picture"; subtitle: "Use any picture as your background"; chevron: true; onClicked: wallpaperDialog.open() }
 
                     Heading { text: "More" }
-                    Setting { icon: "preferences-desktop-font"; title: "Fonts"; chevron: true; onClicked: app.kcm("kcm_fonts") }
-                    Setting { icon: "preferences-desktop-icons"; title: "Icons"; chevron: true; onClicked: app.kcm("kcm_icons") }
-                    Setting { icon: "preferences-desktop-effects"; title: "Effects and animations"; subtitle: "Blur, window animations"; chevron: true; onClicked: app.kcm("kcm_kwin_effects") }
-                    Setting { icon: "preferences-system-windows"; title: "Window behaviour"; subtitle: "Snapping, focus, title bar buttons"; chevron: true; onClicked: app.kcm("kcm_kwinoptions") }
+                    Setting { icon: "preferences-desktop-font"; title: "Fonts"; chevron: true; onClicked: app.go("fonts") }
+                    Setting { icon: "preferences-desktop-icons"; title: "Icons"; chevron: true; onClicked: app.go("icons") }
+                    Setting { icon: "preferences-desktop-effects"; title: "Effects and animations"; subtitle: "Blur, window animations"; chevron: true; onClicked: app.go("effects") }
+                    Setting { icon: "preferences-system-windows"; title: "Window behaviour"; subtitle: "Snapping, focus, title bar buttons"; chevron: true; onClicked: app.go("windows") }
                 }
 
                 // ===== Taskbar =====
@@ -763,17 +878,17 @@ QQC2.ApplicationWindow {
                     }
                     Setting { icon: "view-app-grid"; title: "Pinned apps"; subtitle: "Drag apps onto the dock to pin them; right-click a dock icon to unpin"; chevron: false }
                     Heading { text: "Search" }
-                    Setting { icon: "system-search"; title: "Search shortcut"; subtitle: "Meta+Space or start typing on the desktop. Choose what search finds"; chevron: true; onClicked: app.kcm("kcm_plasmasearch") }
-                    Setting { icon: "preferences-desktop-effects"; title: "Hot corners and gestures"; subtitle: "Top-left corner opens Overview"; chevron: true; onClicked: app.kcm("kcm_kwinscreenedges") }
+                    Setting { icon: "system-search"; title: "Search shortcut"; subtitle: "Meta+Space or start typing on the desktop. Choose what search finds"; chevron: true; onClicked: app.go("search") }
+                    Setting { icon: "preferences-desktop-effects"; title: "Hot corners and gestures"; subtitle: "Top-left corner opens Overview"; chevron: true; onClicked: app.go("corners") }
                 }
 
                 // ===== Apps =====
                 Page {
                     Setting { icon: "system-software-install"; title: "Installed apps"; subtitle: "Install, update and remove apps"; chevron: true; onClicked: app.open("plasma-discover --mode installed") }
-                    Setting { icon: "preferences-desktop-default-applications"; title: "Default apps"; subtitle: "Browser, email, file manager, terminal"; chevron: true; onClicked: app.kcm("kcm_componentchooser") }
-                    Setting { icon: "system-run"; title: "Startup"; subtitle: "Apps that start when you sign in"; chevron: true; onClicked: app.kcm("kcm_autostart") }
+                    Setting { icon: "preferences-desktop-default-applications"; title: "Default apps"; subtitle: "Browser, email, file manager, terminal"; chevron: true; onClicked: app.go("defaults") }
+                    Setting { icon: "system-run"; title: "Startup"; subtitle: "Apps that start when you sign in"; chevron: true; onClicked: app.go("startup") }
                     Setting { icon: "application-x-ms-dos-executable"; title: "Windows apps"; subtitle: "Configure Wine for .exe and .msi programs"; chevron: true; onClicked: app.open("winecfg") }
-                    Setting { icon: "preferences-desktop-filetype-association"; title: "File associations"; chevron: true; onClicked: app.kcm("kcm_filetypes") }
+                    Setting { icon: "preferences-desktop-filetype-association"; title: "File associations"; chevron: true; onClicked: app.go("defaults") }
                 }
 
                 // ===== Accounts =====
@@ -792,13 +907,13 @@ QQC2.ApplicationWindow {
                             ColumnLayout {
                                 spacing: 2
                                 Label { text: kuser.fullName || kuser.loginName; font.pixelSize: 18; font.weight: Font.DemiBold }
-                                Sub { text: kuser.loginName + "  ·  Local account  ·  Administrator" }
+                                Sub { text: kuser.loginName + "  ·  Local account" }
                             }
                         }
                     }
-                    Setting { icon: "user-identity"; title: "Your info"; subtitle: "Name, picture, password"; chevron: true; onClicked: app.kcm("kcm_users") }
-                    Setting { icon: "system-lock-screen"; title: "Sign-in options"; subtitle: "Lock screen, automatic locking"; chevron: true; onClicked: app.kcm("kcm_screenlocker") }
-                    Setting { icon: "system-users"; title: "Other users"; subtitle: "Add people who use this PC"; chevron: true; onClicked: app.kcm("kcm_users") }
+                    Setting { icon: "user-identity"; title: "Your info"; subtitle: "Name, picture, password"; chevron: true; onClicked: app.go("you") }
+                    Setting { icon: "system-lock-screen"; title: "Sign-in options"; subtitle: "Lock screen, automatic locking"; chevron: true; onClicked: app.go("signin") }
+                    Setting { icon: "system-users"; title: "Other users"; subtitle: "Add people who use this PC"; chevron: true; onClicked: app.go("users") }
                 }
 
                 // ===== Privacy & security =====
@@ -840,17 +955,17 @@ QQC2.ApplicationWindow {
                         Toggle { on: app.privacy.indexing === "true"; onToggled: (v) => sh.run("indexing-set " + (v ? "on" : "off"), () => app.refresh("privacy")) }
                     }
                     Heading { text: "Security" }
-                    Setting { icon: "network-vpn"; title: "Firewall"; subtitle: "Allow or block network connections"; chevron: true; onClicked: app.kcm("kcm_firewall") }
-                    Setting { icon: "security-high"; title: "Passwords and keys"; subtitle: "Saved passwords (KWallet)"; chevron: true; onClicked: app.kcm("kcm_kwallet5") }
-                    Setting { icon: "preferences-system-windows"; title: "App permissions"; subtitle: "Flatpak app access to files, devices and network"; chevron: true; onClicked: app.kcm("kcm_flatpak") }
+                    Setting { icon: "network-vpn"; title: "Firewall"; subtitle: "Allow or block network connections"; chevron: true; onClicked: app.go("firewall") }
+                    Setting { icon: "security-high"; title: "Passwords and keys"; subtitle: "Saved passwords (KWallet)"; chevron: true; onClicked: app.go("wallet") }
+                    Setting { icon: "preferences-system-windows"; title: "App permissions"; subtitle: "Flatpak app access to files, devices and network"; chevron: true; onClicked: app.go("permissions") }
                 }
 
                 // ===== Time & language =====
                 Page {
-                    Setting { icon: "preferences-system-time"; title: "Date & time"; subtitle: (app.time.tz || "") + (app.time.ntp === "yes" ? "  ·  Set automatically" : ""); chevron: true; onClicked: app.kcm("kcm_clock") }
-                    Setting { icon: "preferences-desktop-locale"; title: "Language & region"; subtitle: "Display language, formats"; chevron: true; onClicked: app.kcm("kcm_regionandlang") }
-                    Setting { icon: "input-keyboard"; title: "Typing"; subtitle: "Keyboard layouts, spell checking"; chevron: true; onClicked: app.kcm("kcm_keyboard") }
-                    Setting { icon: "preferences-desktop-accessibility"; title: "Accessibility"; subtitle: "Screen reader, sticky keys, zoom"; chevron: true; onClicked: app.kcm("kcm_access") }
+                    Setting { icon: "preferences-system-time"; title: "Date & time"; subtitle: (app.time.tz || "") + (app.time.ntp === "yes" ? "  ·  Set automatically" : ""); chevron: true; onClicked: app.go("datetime") }
+                    Setting { icon: "preferences-desktop-locale"; title: "Language & region"; subtitle: "Display language, formats"; chevron: true; onClicked: app.go("language") }
+                    Setting { icon: "input-keyboard"; title: "Typing"; subtitle: "Keyboard layouts, spell checking"; chevron: true; onClicked: app.go("keyboard") }
+                    Setting { icon: "preferences-desktop-accessibility"; title: "Accessibility"; subtitle: "Screen reader, sticky keys, zoom"; chevron: true; onClicked: app.go("access") }
                 }
 
                 // ===== Update =====
@@ -880,5 +995,1058 @@ QQC2.ApplicationWindow {
                 }
             }
         }
+    }
+
+    // =====================================================================
+    // Detail pages. Each one loads its state from twilightos-settings-pages
+    // and writes changes back through it, then reloads.
+    // =====================================================================
+    component SubPage: Page {
+        id: spg
+        property string pageId
+        property string arg: app.subArg
+        property var d: ({})
+        property bool loaded: false
+        function reload() { app.pget(pageId, arg, j => { spg.d = j; spg.loaded = true; }); }
+        function set(key, args, after) { app.pset(pageId, key, args, j => { spg.reload(); if (after) after(j); }); }
+        Component.onCompleted: reload()
+    }
+    // drop-down for long lists: options = [[value, text], ...]
+    component Pick: QQC2.ComboBox {
+        id: pk
+        property var options: []
+        property var current
+        signal picked(var value)
+        model: options.map(o => o[1])
+        currentIndex: Math.max(0, options.findIndex(o => String(o[0]) === String(current)))
+        onActivated: (i) => { if (String(options[i][0]) !== String(current)) picked(options[i][0]); }
+        Layout.preferredWidth: 240
+        font.family: "Inter"
+    }
+    // a speaker or microphone row on the Sound page
+    component DeviceRow: Setting {
+        id: dr
+        property var dev
+        property string kind      // output | input
+        property var pg           // the Sound page
+        icon: kind === "output" ? (dev.muted ? "audio-volume-muted" : "audio-speakers") : (dev.muted ? "microphone-sensitivity-muted" : "audio-input-microphone")
+        title: dev.desc
+        subtitle: dev.default ? (kind === "output" ? "Sound plays here" : "Recording from here") : ""
+        Button { visible: !dr.dev.default; text: "Use this"; onClicked: dr.pg.set("default-" + dr.kind, [dr.dev.name], () => app.refresh("sound")) }
+        QQC2.Slider {
+            id: sl
+            from: 0; to: 100; stepSize: 1
+            value: dr.dev.vol
+            Layout.preferredWidth: 180
+            onPressedChanged: if (!pressed) dr.pg.set(dr.kind + "-volume", [dr.dev.name, Math.round(value)])
+        }
+        Label { text: Math.round(sl.value) + "%"; Layout.preferredWidth: 40; font.pixelSize: 13 }
+        Button { text: dr.dev.muted ? "Unmute" : "Mute"; onClicked: dr.pg.set(dr.kind + "-mute", [dr.dev.name, !dr.dev.muted]) }
+    }
+    component Note: Sub { Layout.fillWidth: true; wrapMode: Text.WordWrap; Layout.topMargin: 4; Layout.bottomMargin: 4 }
+    component Loading: Sub { text: "Loading…"; Layout.topMargin: 8 }
+    component Field: QQC2.TextField { Layout.preferredWidth: 220; font.family: "Inter" }
+
+    readonly property var subTitles: ({
+        about: "About", display: "Display", sound: "Sound", notifications: "Notifications", power: "Screen and sleep",
+        bluetooth: "Bluetooth devices", mouse: "Mouse", touchpad: "Touchpad", keyboard: "Keyboard", printers: "Printers",
+        phone: "Phone link", network: "Network properties", vpn: "VPN", proxy: "Proxy", fonts: "Fonts", icons: "Icons",
+        effects: "Effects and animations", windows: "Window behaviour", search: "Search", corners: "Hot corners",
+        defaults: "Default apps", startup: "Startup apps", you: "Your info", signin: "Sign-in options", users: "Other users",
+        firewall: "Firewall", wallet: "Passwords and keys", permissions: "App permissions", datetime: "Date & time",
+        language: "Language & region", access: "Accessibility"
+    })
+    readonly property var subComponents: ({
+        about: aboutPage, display: displayPage, sound: soundPage, notifications: notifyPage, power: powerPage,
+        bluetooth: btPage, mouse: mousePage, touchpad: touchpadPage, keyboard: keyboardPage, printers: printersPage,
+        phone: phonePage, network: networkPage, vpn: vpnPage, proxy: proxyPage, fonts: fontsPage, icons: iconsPage,
+        effects: effectsPage, windows: windowsPage, search: searchPage, corners: cornersPage, defaults: defaultsPage,
+        startup: startupPage, you: youPage, signin: signinPage, users: usersPage, firewall: firewallPage,
+        wallet: walletPage, permissions: permissionsPage, datetime: datetimePage, language: languagePage, access: accessPage
+    })
+    readonly property var minuteChoices: [[60, "1 minute"], [120, "2 minutes"], [300, "5 minutes"], [600, "10 minutes"],
+                                          [900, "15 minutes"], [1800, "30 minutes"], [3600, "1 hour"], [0, "Never"]]
+    function fileOf(url) { return decodeURIComponent(String(url).replace(/^file:\/\//, "")); }
+
+    // ---------------- System ----------------
+    Component {
+        id: aboutPage
+        SubPage {
+            id: about
+            pageId: "about"
+            Setting {
+                icon: "computer"; title: "Device name"; subtitle: "How this PC shows up on networks and to Bluetooth devices"
+                Field { id: hostField; text: about.d.hostname || ""; onAccepted: renameBtn.clicked() }
+                Button { id: renameBtn; text: "Rename"; primary: true; onClicked: about.set("rename", [hostField.text], () => app.refresh("sys")) }
+            }
+            Heading { text: "Device specifications" }
+            Repeater {
+                model: [["Processor", "cpu"], ["Cores", "cores"], ["Memory", "ram"], ["Graphics", "gpu"], ["Storage", "disk"],
+                        ["Edition", "product"], ["Version", "version"], ["Kernel", "kernel"], ["Plasma", "plasma"]]
+                delegate: Setting { required property var modelData; icon: ""; title: modelData[0]; Label { text: app.sys[modelData[1]] || "—"; font.pixelSize: 13 } }
+            }
+        }
+    }
+
+    Component {
+        id: displayPage
+        SubPage {
+            id: disp
+            pageId: "display"
+            Loading { visible: !disp.loaded }
+            Note { visible: disp.loaded && (disp.d.outputs || []).length === 0; text: "No display information is available." }
+            Repeater {
+                model: disp.d.outputs || []
+                delegate: ColumnLayout {
+                    required property var modelData
+                    readonly property var o: modelData
+                    readonly property var cur: (o.sizes || []).find(s => s.size === o.size) || { rates: [] }
+                    Layout.fillWidth: true
+                    spacing: 4
+                    Heading { text: o.name + (o.primary && (disp.d.outputs || []).length > 1 ? "  ·  Main display" : "") }
+                    Setting {
+                        icon: "preferences-desktop-display"; title: "Display resolution"; subtitle: "Bigger numbers fit more on screen"
+                        Pick {
+                            options: (o.sizes || []).map(s => [s.size, s.size.replace("x", " × ")])
+                            current: o.size
+                            onPicked: (v) => { const s = o.sizes.find(x => x.size === v); if (s) disp.set("mode", [o.name, s.rates[0].id]); }
+                        }
+                    }
+                    Setting {
+                        icon: "preferences-desktop-display"; title: "Refresh rate"; subtitle: "Higher is smoother"
+                        Pick {
+                            options: cur.rates.map(r => [r.id, r.hz.toFixed(r.hz % 1 ? 2 : 0) + " Hz"])
+                            current: o.modeId
+                            onPicked: (v) => disp.set("mode", [o.name, v])
+                        }
+                    }
+                    Setting {
+                        icon: "zoom-in"; title: "Scale"; subtitle: "Size of text, apps and other items"
+                        Repeater {
+                            model: [1, 1.25, 1.5, 1.75, 2]
+                            delegate: Choice {
+                                required property var modelData
+                                text: Math.round(modelData * 100) + "%"
+                                selected: Math.abs(o.scale - modelData) < 0.01
+                                onClicked: disp.set("scale", [o.name, modelData], () => app.refresh("display"))
+                            }
+                        }
+                    }
+                    Setting {
+                        icon: "object-rotate-right"; title: "Display orientation"
+                        Pick {
+                            options: [["normal", "Landscape"], ["left", "Portrait"], ["right", "Portrait (flipped)"], ["inverted", "Landscape (flipped)"]]
+                            current: o.rotation
+                            onPicked: (v) => disp.set("rotation", [o.name, v])
+                        }
+                    }
+                    Setting {
+                        visible: (disp.d.outputs || []).length > 1
+                        icon: "video-display"; title: "Use this display"
+                        Button { visible: !o.primary && o.enabled; text: "Make main display"; onClicked: disp.set("primary", [o.name, "1"]) }
+                        Toggle { on: o.enabled; onToggled: (v) => disp.set("enabled", [o.name, v]) }
+                    }
+                }
+            }
+            Heading { text: "Night light" }
+            Setting {
+                icon: "redshift-status-on"; title: "Night light"; subtitle: "Warmer colours to help you sleep"
+                Toggle { on: app.night; onToggled: (v) => sh.run("night-set " + v, () => app.refresh("display")) }
+            }
+        }
+    }
+
+    Component {
+        id: soundPage
+        SubPage {
+            id: snd
+            pageId: "sound"
+            Heading { text: "Output" }
+            Loading { visible: !snd.loaded }
+            Repeater { model: snd.d.outputs || []; delegate: DeviceRow { required property var modelData; pg: snd; dev: modelData; kind: "output" } }
+            Note { visible: snd.loaded && (snd.d.outputs || []).length === 0; text: "No speakers or headphones found." }
+            Heading { text: "Input" }
+            Repeater { model: snd.d.inputs || []; delegate: DeviceRow { required property var modelData; pg: snd; dev: modelData; kind: "input" } }
+            Note { visible: snd.loaded && (snd.d.inputs || []).length === 0; text: "No microphone found." }
+            Heading { text: "Apps" }
+            Note { visible: (snd.d.apps || []).length === 0; text: "Apps playing sound show up here with their own volume." }
+            Repeater {
+                model: snd.d.apps || []
+                delegate: Setting {
+                    required property var modelData
+                    icon: modelData.icon; title: modelData.name
+                    QQC2.Slider {
+                        id: asl
+                        from: 0; to: 100; stepSize: 1; value: modelData.vol
+                        Layout.preferredWidth: 180
+                        onPressedChanged: if (!pressed) snd.set("app-volume", [modelData.index, Math.round(value)])
+                    }
+                    Label { text: Math.round(asl.value) + "%"; Layout.preferredWidth: 40; font.pixelSize: 13 }
+                    Button { text: modelData.muted ? "Unmute" : "Mute"; onClicked: snd.set("app-mute", [modelData.index, !modelData.muted]) }
+                }
+            }
+            Button { text: "Refresh"; Layout.topMargin: 8; onClicked: snd.reload() }
+        }
+    }
+
+    Component {
+        id: notifyPage
+        SubPage {
+            id: nt
+            pageId: "notifications"
+            Setting {
+                icon: "notifications-disabled"; title: "Do not disturb"; subtitle: "Silence pop-ups (they still go to the bell)"
+                Toggle { on: !!nt.d.dnd; onToggled: (v) => nt.set("dnd", [v], () => app.refresh("qs")) }
+            }
+            Setting {
+                icon: "preferences-desktop-notification-bell"; title: "Where pop-ups appear"
+                Pick {
+                    options: [["CloseToWidget", "Under the bell"], ["TopRight", "Top right"], ["BottomRight", "Bottom right"],
+                              ["TopLeft", "Top left"], ["BottomLeft", "Bottom left"], ["TopCenter", "Top centre"], ["BottomCenter", "Bottom centre"]]
+                    current: nt.d.position || "CloseToWidget"
+                    onPicked: (v) => nt.set("position", [v])
+                }
+            }
+            Setting {
+                icon: "chronometer"; title: "Show pop-ups for"
+                Repeater {
+                    model: [[3000, "3 s"], [5000, "5 s"], [10000, "10 s"], [20000, "20 s"]]
+                    delegate: Choice { required property var modelData; text: modelData[1]; selected: nt.d.timeout === modelData[0]; onClicked: nt.set("timeout", [modelData[0]]) }
+                }
+            }
+            Setting { icon: "dialog-information"; title: "Low-priority notifications"; subtitle: "Show pop-ups for less important messages"
+                Toggle { on: !!nt.d.lowPriority; onToggled: (v) => nt.set("lowPriority", [v]) } }
+            Setting { icon: "dialog-warning"; title: "Urgent notifications over full-screen apps"
+                Toggle { on: !!nt.d.critical; onToggled: (v) => nt.set("critical", [v]) } }
+            Setting { icon: "document-save"; title: "Keep file transfer progress on screen"
+                Toggle { on: !!nt.d.jobs; onToggled: (v) => nt.set("jobs", [v]) } }
+            Setting { icon: "view-app-grid"; title: "Show counts on dock icons"
+                Toggle { on: !!nt.d.badges; onToggled: (v) => nt.set("badges", [v]) } }
+        }
+    }
+
+    Component {
+        id: powerPage
+        SubPage {
+            id: pw
+            pageId: "power"
+            Loading { visible: !pw.loaded }
+            Repeater {
+                model: pw.loaded ? (pw.d.battery ? [["AC", "When plugged in"], ["Battery", "On battery"]] : [["AC", "Screen and sleep"]]) : []
+                delegate: ColumnLayout {
+                    required property var modelData
+                    readonly property var p: (pw.d.profiles || {})[modelData[0]] || {}
+                    Layout.fillWidth: true
+                    spacing: 4
+                    Heading { text: modelData[1] }
+                    Setting { icon: "video-display"; title: "Turn off the screen after"
+                        Pick { options: app.minuteChoices; current: p.screenOff; onPicked: (v) => pw.set("screenOff", [modelData[0], v]) } }
+                    Setting { icon: "system-suspend"; title: "Put the PC to sleep after"
+                        Pick { options: app.minuteChoices; current: p.sleep; onPicked: (v) => pw.set("sleep", [modelData[0], v]) } }
+                    Setting { visible: !!pw.d.battery; icon: "computer-laptop"; title: "When I close the lid"
+                        Pick { options: [[1, "Sleep"], [64, "Turn off the screen"], [8, "Shut down"], [0, "Do nothing"]]; current: p.lid
+                               onPicked: (v) => pw.set("lid", [modelData[0], v]) } }
+                    Setting { icon: "system-shutdown"; title: "When I press the power button"
+                        Pick { options: [[16, "Ask what to do"], [1, "Sleep"], [8, "Shut down"], [64, "Turn off the screen"], [0, "Do nothing"]]
+                               current: p.powerButton; onPicked: (v) => pw.set("powerButton", [modelData[0], v]) } }
+                }
+            }
+        }
+    }
+
+    // ---------------- Devices ----------------
+    Component {
+        id: btPage
+        SubPage {
+            id: btp
+            pageId: "bluetooth"
+            property bool scanning: arg === "scan"
+            Loading { visible: !btp.loaded; text: btp.scanning ? "Looking for devices…" : "Loading…" }
+            Note { visible: btp.loaded && !btp.d.adapter; text: "No Bluetooth adapter was found on this PC." }
+            Heading { visible: (btp.d.devices || []).length > 0; text: "Your devices" }
+            Repeater {
+                model: btp.d.devices || []
+                delegate: Setting {
+                    required property var modelData
+                    icon: modelData.icon; title: modelData.name
+                    subtitle: modelData.connected ? "Connected" : "Paired"
+                    Button { text: modelData.connected ? "Disconnect" : "Connect"; onClicked: btp.set(modelData.connected ? "disconnect" : "connect", [modelData.mac]) }
+                    Button { text: "Remove"; onClicked: btp.set("remove", [modelData.mac]) }
+                }
+            }
+            Heading { visible: !!btp.d.adapter; text: "Add a device" }
+            Setting {
+                visible: !!btp.d.adapter
+                icon: "list-add"; title: btp.scanning && !btp.loaded ? "Searching…" : "Find devices nearby"
+                subtitle: btp.d.powered ? "Put your device in pairing mode first" : "Turn Bluetooth on first"
+                Button { text: "Search"; primary: true; onClicked: { btp.scanning = true; btp.loaded = false; btp.arg = "scan"; btp.reload(); } }
+            }
+            Repeater {
+                model: btp.d.found || []
+                delegate: Setting {
+                    required property var modelData
+                    icon: "preferences-system-bluetooth"; title: modelData.name; subtitle: modelData.mac
+                    Button { text: "Pair"; primary: true; onClicked: btp.set("pair", [modelData.mac]) }
+                }
+            }
+        }
+    }
+
+    component InputPage: SubPage {
+        id: inp
+        property bool touchpad: pageId === "touchpad"
+        Loading { visible: !inp.loaded }
+        Note { visible: inp.loaded && (inp.d.devices || []).length === 0; text: inp.touchpad ? "No touchpad found." : "No mouse found." }
+        Repeater {
+            model: inp.d.devices || []
+            delegate: ColumnLayout {
+                required property var modelData
+                readonly property var dv: modelData
+                Layout.fillWidth: true
+                spacing: 4
+                Heading { text: dv.name }
+                Setting {
+                    icon: "input-mouse"; title: "Pointer speed"
+                    Sub { text: "Slow" }
+                    QQC2.Slider { from: -1; to: 1; stepSize: 0.05; value: dv.speed; Layout.preferredWidth: 200
+                                  onPressedChanged: if (!pressed) inp.set("speed", [dv.sysName, value.toFixed(2)]) }
+                    Sub { text: "Fast" }
+                }
+                Setting { icon: "input-mouse"; title: "Enhance pointer precision"; subtitle: "Moving faster moves the pointer further"
+                    Toggle { on: !dv.flat; onToggled: (v) => inp.set("flat", [dv.sysName, !v]) } }
+                Setting {
+                    visible: !inp.touchpad
+                    icon: "input-mouse"; title: "Primary mouse button"
+                    Choice { text: "Left"; selected: !dv.leftHanded; onClicked: inp.set("leftHanded", [dv.sysName, false]) }
+                    Choice { text: "Right"; selected: dv.leftHanded; onClicked: inp.set("leftHanded", [dv.sysName, true]) }
+                }
+                Setting { visible: inp.touchpad; icon: "input-touchpad"; title: "Tap to click"
+                    Toggle { on: dv.tap; onToggled: (v) => inp.set("tap", [dv.sysName, v]) } }
+                Setting { visible: inp.touchpad && dv.supportsDwt; icon: "input-keyboard"; title: "Ignore the touchpad while typing"
+                    Toggle { on: dv.dwt; onToggled: (v) => inp.set("dwt", [dv.sysName, v]) } }
+                Setting { icon: "transform-move-vertical"; title: "Natural scrolling"; subtitle: "Content moves with your fingers, like on a phone"
+                    Toggle { on: dv.natural; onToggled: (v) => inp.set("natural", [dv.sysName, v]) } }
+                Setting {
+                    icon: "transform-move-vertical"; title: "Scrolling speed"
+                    QQC2.Slider { from: 0.2; to: 3; stepSize: 0.1; value: dv.scroll; Layout.preferredWidth: 200
+                                  onPressedChanged: if (!pressed) inp.set("scroll", [dv.sysName, value.toFixed(1)]) }
+                }
+            }
+        }
+        Heading { visible: !inp.touchpad; text: "Pointer" }
+        Setting {
+            visible: !inp.touchpad
+            icon: "edit-select"; title: "Pointer size"
+            Repeater {
+                model: [[24, "Normal"], [32, "Large"], [48, "Larger"], [64, "Largest"]]
+                delegate: Choice { required property var modelData; text: modelData[1]; selected: inp.d.cursorSize === modelData[0]; onClicked: inp.set("cursorSize", [modelData[0]]) }
+            }
+        }
+    }
+    Component { id: mousePage; InputPage { pageId: "mouse" } }
+    Component { id: touchpadPage; InputPage { pageId: "touchpad" } }
+
+    Component {
+        id: keyboardPage
+        SubPage {
+            id: kb
+            pageId: "keyboard"
+            function nameOf(code) { const l = (kb.d.available || []).find(x => x.code === code); return l ? l.name : code; }
+            Heading { text: "Keyboard layouts" }
+            Note { text: "Switch between layouts with Meta+Alt+K." }
+            Repeater {
+                model: kb.d.layouts || []
+                delegate: Setting {
+                    required property var modelData
+                    required property int index
+                    icon: "input-keyboard"; title: kb.nameOf(modelData); subtitle: index === 0 ? "Default" : ""
+                    Button { visible: index > 0; text: "Make default"; onClicked: { const l = kb.d.layouts.slice(); l.splice(index, 1); l.unshift(modelData); kb.set("layouts", [l.join(",")]); } }
+                    Button { visible: (kb.d.layouts || []).length > 1; text: "Remove"; onClicked: kb.set("layouts", [kb.d.layouts.filter(x => x !== modelData).join(",")]) }
+                }
+            }
+            Setting {
+                icon: "list-add"; title: "Add a layout"
+                Pick { id: addLayout; options: (kb.d.available || []).map(l => [l.code, l.name]); current: ""; Layout.preferredWidth: 280 }
+                Button { text: "Add"; primary: true
+                         onClicked: { const c = kb.d.available[addLayout.currentIndex].code; if (!kb.d.layouts.includes(c)) kb.set("layouts", [kb.d.layouts.concat([c]).join(",")]); } }
+            }
+            Heading { text: "Typing" }
+            Setting {
+                icon: "chronometer"; title: "Repeat delay"; subtitle: "How long to hold a key before it repeats"
+                Sub { text: "Short" }
+                QQC2.Slider { from: 150; to: 1000; stepSize: 25; value: kb.d.delay || 600; Layout.preferredWidth: 200
+                              onPressedChanged: if (!pressed) kb.set("delay", [Math.round(value)]) }
+                Sub { text: "Long" }
+            }
+            Setting {
+                icon: "chronometer"; title: "Repeat rate"
+                Sub { text: "Slow" }
+                QQC2.Slider { from: 5; to: 60; stepSize: 1; value: kb.d.rate || 25; Layout.preferredWidth: 200
+                              onPressedChanged: if (!pressed) kb.set("rate", [Math.round(value)]) }
+                Sub { text: "Fast" }
+            }
+            Setting {
+                icon: "input-keyboard"; title: "Num Lock when signing in"
+                Repeater {
+                    model: [["0", "On"], ["1", "Off"], ["2", "Leave as is"]]
+                    delegate: Choice { required property var modelData; text: modelData[1]; selected: String(kb.d.numlock) === modelData[0]; onClicked: kb.set("numlock", [modelData[0]]) }
+                }
+            }
+        }
+    }
+
+    Component {
+        id: printersPage
+        SubPage {
+            id: pr
+            pageId: "printers"
+            Loading { visible: !pr.loaded }
+            Note { visible: pr.loaded && !pr.d.installed; text: "Printing support isn't installed on this PC." }
+            Note { visible: !!pr.d.installed && (pr.d.printers || []).length === 0; text: "No printers yet. Printers on your network show up below." }
+            Repeater {
+                model: pr.d.printers || []
+                delegate: Setting {
+                    required property var modelData
+                    icon: "printer"; title: modelData.name
+                    subtitle: (modelData.default ? "Default  ·  " : "") + (modelData.state === "idle" ? "Ready" : modelData.state === "printing" ? "Printing" : "Stopped")
+                    Button { visible: !modelData.default; text: "Set as default"; onClicked: pr.set("default", [modelData.name]) }
+                    Button { text: "Print test page"; onClicked: pr.set("test", [modelData.name]) }
+                    Button { text: "Remove"; onClicked: pr.set("remove", [modelData.name]) }
+                }
+            }
+            Heading { visible: (pr.d.found || []).length > 0; text: "Found on your network" }
+            Repeater {
+                model: pr.d.found || []
+                delegate: Setting {
+                    required property var modelData
+                    icon: "printer-network"; title: modelData.name
+                    Button { text: "Add"; primary: true; onClicked: pr.set("add", [modelData.name]) }
+                }
+            }
+            Button { visible: !!pr.d.installed; text: "Refresh"; Layout.topMargin: 8; onClicked: pr.reload() }
+        }
+    }
+
+    Component {
+        id: phonePage
+        SubPage {
+            id: ph2
+            pageId: "phone"
+            Note { text: "Install KDE Connect on your phone (Android or iPhone) and connect both to the same Wi-Fi. Your phone then shows up here." }
+            Loading { visible: !ph2.loaded }
+            Note { visible: ph2.loaded && !ph2.d.installed; text: "Phone link isn't installed on this PC." }
+            Repeater {
+                model: ph2.d.devices || []
+                delegate: Setting {
+                    required property var modelData
+                    icon: "smartphone"; title: modelData.name
+                    subtitle: (modelData.paired ? "Paired" : "Not paired") + (modelData.reachable ? "  ·  Nearby" : "  ·  Not nearby")
+                    Button { visible: modelData.paired && modelData.reachable; text: "Ring"; onClicked: ph2.set("ring", [modelData.id]) }
+                    Button { text: modelData.paired ? "Unpair" : "Pair"; primary: !modelData.paired; onClicked: ph2.set(modelData.paired ? "unpair" : "pair", [modelData.id]) }
+                }
+            }
+            Button { text: "Refresh"; Layout.topMargin: 8; onClicked: ph2.reload() }
+        }
+    }
+
+    // ---------------- Network ----------------
+    Component {
+        id: networkPage
+        SubPage {
+            id: net
+            pageId: "network"
+            property bool picked: false
+            onDChanged: {   // opened from "Properties": show the connection in use
+                if (!picked && !arg && d.connections) {
+                    picked = true;
+                    const a = d.connections.find(c => c.active);
+                    if (a) { arg = a.uuid; reload(); }
+                }
+            }
+            readonly property var det: d.detail || null
+            Heading { text: "Saved connections" }
+            Repeater {
+                model: net.d.connections || []
+                delegate: Setting {
+                    required property var modelData
+                    icon: modelData.type.indexOf("wireless") >= 0 ? "network-wireless" : modelData.type === "ethernet" || modelData.type.indexOf("ethernet") >= 0 ? "network-wired" : "network-vpn"
+                    title: modelData.name
+                    subtitle: (modelData.active ? "Connected" : "Saved") + (net.arg === modelData.uuid ? "  ·  Shown below" : "")
+                    chevron: true
+                    onClicked: { net.arg = modelData.uuid; net.reload(); }
+                }
+            }
+            ColumnLayout {
+                visible: !!net.det
+                Layout.fillWidth: true
+                spacing: 4
+                Heading { text: net.det ? net.det.name : "" }
+                Setting { icon: "network-connect"; title: "Connect automatically when in range"
+                    Toggle { on: !!(net.det && net.det.autoconnect); onToggled: (v) => net.set("autoconnect", [net.arg, v ? "yes" : "no"]) } }
+                Setting {
+                    icon: "network-limited"; title: "Metered connection"; subtitle: "Apps may use less data on this network"
+                    Repeater {
+                        model: [["yes", "On"], ["no", "Off"], ["unknown", "Automatic"]]
+                        delegate: Choice { required property var modelData; text: modelData[1]
+                                           selected: !!net.det && String(net.det.metered).indexOf(modelData[0]) === 0
+                                           onClicked: net.set("metered", [net.arg, modelData[0]]) }
+                    }
+                }
+                Setting {
+                    icon: "network-server"; title: "IP assignment"
+                    Choice { text: "Automatic (DHCP)"; selected: !!net.det && net.det.method !== "manual"; onClicked: net.set("ip", [net.arg, "auto"]) }
+                    Choice { text: "Manual"; selected: !!net.det && net.det.method === "manual"; onClicked: manualIp.visible = true }
+                }
+                Setting {
+                    id: manualIp
+                    visible: !!net.det && net.det.method === "manual"
+                    icon: ""; title: "Address and gateway"
+                    Field { id: ipAddr; placeholderText: "192.168.1.20/24"; text: net.det ? net.det.address : ""; Layout.preferredWidth: 160 }
+                    Field { id: ipGw; placeholderText: "192.168.1.1"; text: net.det ? net.det.gateway : ""; Layout.preferredWidth: 140 }
+                    Button { text: "Save"; primary: true; onClicked: net.set("ip", [net.arg, "manual", ipAddr.text, ipGw.text]) }
+                }
+                Setting {
+                    icon: "network-server-database"; title: "DNS servers"; subtitle: "Leave empty to use the network's own"
+                    Field { id: dnsField; placeholderText: "1.1.1.1 8.8.8.8"; text: net.det ? net.det.dns : "" }
+                    Button { text: "Save"; onClicked: net.set("dns", [net.arg, dnsField.text]) }
+                }
+                Heading { text: "Properties" }
+                Repeater {
+                    model: [["IPv4 address", "liveAddress"], ["Gateway", "liveGateway"], ["DNS", "liveDns"], ["Physical address (MAC)", "mac"]]
+                    delegate: Setting { required property var modelData; icon: ""; title: modelData[0]; Label { text: (net.det && net.det[modelData[1]]) || "—"; font.pixelSize: 13 } }
+                }
+                RowLayout {
+                    Layout.topMargin: 8
+                    spacing: 8
+                    Button { text: "Connect"; onClicked: net.set("up", [net.arg], () => app.refresh("net")) }
+                    Button { text: "Disconnect"; onClicked: net.set("down", [net.arg], () => app.refresh("net")) }
+                    Button { text: "Forget"; onClicked: net.set("forget", [net.arg], () => { net.arg = ""; app.refresh("net"); }) }
+                }
+            }
+        }
+    }
+
+    Component {
+        id: vpnPage
+        SubPage {
+            id: vpn
+            pageId: "vpn"
+            Note { visible: vpn.loaded && (vpn.d.vpns || []).length === 0; text: "No VPNs yet. Add one from a WireGuard (.conf) or OpenVPN (.ovpn) file from your VPN provider." }
+            Repeater {
+                model: vpn.d.vpns || []
+                delegate: Setting {
+                    required property var modelData
+                    icon: "network-vpn"; title: modelData.name
+                    subtitle: (modelData.type === "wireguard" ? "WireGuard" : "OpenVPN") + (modelData.active ? "  ·  Connected" : "")
+                    Toggle { on: modelData.active; onToggled: (v) => vpn.set(v ? "up" : "down", [modelData.uuid], () => app.refresh("net")) }
+                    Button { text: "Remove"; onClicked: vpn.set("forget", [modelData.uuid]) }
+                }
+            }
+            Setting {
+                icon: "list-add"; title: "Add a VPN"; subtitle: "Choose the configuration file from your VPN provider"
+                Button { text: "Choose file…"; primary: true; onClicked: vpnFile.open() }
+            }
+            Dialogs.FileDialog {
+                id: vpnFile
+                nameFilters: ["VPN configuration (*.conf *.ovpn)"]
+                onAccepted: vpn.set("import", [app.fileOf(selectedFile)])
+            }
+        }
+    }
+
+    Component {
+        id: proxyPage
+        SubPage {
+            id: px
+            pageId: "proxy"
+            Setting {
+                icon: "preferences-system-network-proxy"; title: "Use a proxy server"
+                Repeater {
+                    model: [["0", "Off"], ["1", "Manual"], ["2", "Setup script"], ["4", "From environment"]]
+                    delegate: Choice { required property var modelData; text: modelData[1]; selected: String(px.d.type) === modelData[0]; onClicked: px.set("type", [modelData[0]]) }
+                }
+            }
+            Setting {
+                visible: String(px.d.type) === "1"
+                icon: "network-server"; title: "Proxy server"; subtitle: "Address and port, e.g. proxy.example.com 8080"
+                Field { id: pxHost; text: px.d.http || ""; placeholderText: "proxy.example.com 8080" }
+                Field { id: pxNo; text: px.d.noProxy || ""; placeholderText: "Don't use for: localhost,.local"; Layout.preferredWidth: 200 }
+                Button { text: "Save"; primary: true; onClicked: px.set("manual", [pxHost.text, pxNo.text]) }
+            }
+            Setting {
+                visible: String(px.d.type) === "2"
+                icon: "text-x-script"; title: "Script address"
+                Field { id: pxPac; text: px.d.pac || ""; placeholderText: "http://example.com/proxy.pac"; Layout.preferredWidth: 300 }
+                Button { text: "Save"; primary: true; onClicked: px.set("pac", [pxPac.text]) }
+            }
+            Note { text: "KDE apps use this setting. Firefox has its own proxy setting under Settings › Network Settings (\"Use system proxy settings\")." }
+        }
+    }
+
+    // ---------------- Personalisation ----------------
+    Component {
+        id: fontsPage
+        SubPage {
+            id: fn
+            pageId: "fonts"
+            Setting {
+                icon: "preferences-desktop-font"; title: "Interface font"
+                Pick { id: uiFam; options: (fn.d.families || []).map(f => [f, f]); current: fn.d.ui; onPicked: (v) => fn.set("ui", [v, fn.d.uiSize]) }
+                Pick { options: [8, 9, 10, 11, 12, 13, 14, 16].map(s => [s, s + " pt"]); current: fn.d.uiSize; Layout.preferredWidth: 90; onPicked: (v) => fn.set("ui", [fn.d.ui, v]) }
+            }
+            Setting {
+                icon: "utilities-terminal"; title: "Fixed-width font"; subtitle: "Terminal and code"
+                Pick { options: (fn.d.monoFamilies || []).map(f => [f, f]); current: fn.d.mono; onPicked: (v) => fn.set("mono", [v, fn.d.monoSize]) }
+                Pick { options: [8, 9, 10, 11, 12, 13, 14, 16].map(s => [s, s + " pt"]); current: fn.d.monoSize; Layout.preferredWidth: 90; onPicked: (v) => fn.set("mono", [fn.d.mono, v]) }
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.topMargin: 8
+                implicitHeight: 90
+                radius: 8
+                color: app.card
+                border.color: app.border
+                Column {
+                    anchors.centerIn: parent
+                    spacing: 6
+                    Text { text: "The quick brown fox jumps over the lazy dog"; color: app.textColor; font.family: fn.d.ui || "Inter"; font.pointSize: fn.d.uiSize || 10 }
+                    Text { text: "0123456789  {}  =>  // fixed width"; color: app.subtext; font.family: fn.d.mono || "monospace"; font.pointSize: fn.d.monoSize || 10 }
+                }
+            }
+        }
+    }
+
+    Component {
+        id: iconsPage
+        SubPage {
+            id: ic
+            pageId: "icons"
+            Repeater {
+                model: ic.d.themes || []
+                delegate: Setting {
+                    required property var modelData
+                    icon: "preferences-desktop-icons"; title: modelData.name
+                    subtitle: modelData.id === "TwilightOS" ? "TwilightOS icons (follow the accent colour)" : ""
+                    chevron: modelData.id !== ic.d.current
+                    Kirigami.Icon { visible: modelData.id === ic.d.current; source: "checkmark"; isMask: true; color: app.accent; Layout.preferredWidth: 18; Layout.preferredHeight: 18 }
+                    onClicked: if (modelData.id !== ic.d.current) ic.set("theme", [modelData.id])
+                }
+            }
+        }
+    }
+
+    Component {
+        id: effectsPage
+        SubPage {
+            id: fx
+            pageId: "effects"
+            Setting {
+                icon: "preferences-desktop-effects"; title: "Animations"
+                Repeater {
+                    model: [[0, "Off"], [0.5, "Fast"], [1, "Normal"], [2, "Slow"]]
+                    delegate: Choice { required property var modelData; text: modelData[1]; selected: Math.abs((fx.d.animation ?? 1) - modelData[0]) < 0.01; onClicked: fx.set("animation", [modelData[0]]) }
+                }
+            }
+            Repeater {
+                model: [["blur", "Blur behind panels and menus", "Looks nicer, uses more memory and graphics power"],
+                        ["translucency", "Translucent windows while moving", ""],
+                        ["magiclamp", "Magic lamp when minimising", "macOS-style"],
+                        ["wobbly", "Wobbly windows", "Windows wobble while you drag them"],
+                        ["dim", "Dim the screen for password prompts", ""],
+                        ["shake", "Shake the pointer to find it", "The pointer grows while you shake the mouse"]]
+                delegate: Setting {
+                    required property var modelData
+                    icon: "preferences-desktop-effects"; title: modelData[1]; subtitle: modelData[2]
+                    Toggle { on: !!fx.d[modelData[0]]; onToggled: (v) => fx.set(modelData[0], [v]) }
+                }
+            }
+        }
+    }
+
+    Component {
+        id: windowsPage
+        SubPage {
+            id: wn
+            pageId: "windows"
+            Setting { icon: "window"; title: "Activate windows"
+                Choice { text: "On click"; selected: wn.d.focus === "ClickToFocus"; onClicked: wn.set("focus", ["ClickToFocus"]) }
+                Choice { text: "On hover"; selected: wn.d.focus === "FocusFollowsMouse"; onClicked: wn.set("focus", ["FocusFollowsMouse"]) } }
+            Setting { icon: "window-maximize"; title: "Drag a window to the top to maximise it"
+                Toggle { on: !!wn.d.dragMax; onToggled: (v) => wn.set("dragMax", [v]) } }
+            Setting { icon: "view-split-left-right"; title: "Snap windows"; subtitle: "Drag a window to a side or corner to fill that part of the screen (also Meta+arrow keys)"
+                Toggle { on: !!wn.d.snap; onToggled: (v) => wn.set("snap", [v]) } }
+            Setting { icon: "window"; title: "Double-click a title bar to"
+                Pick { options: [["Maximize", "Maximise"], ["Minimize", "Minimise"], ["Shade", "Roll up"], ["Nothing", "Do nothing"]]
+                       current: wn.d.doubleClick; onPicked: (v) => wn.set("doubleClick", [v]) } }
+            Setting { icon: "window-close"; title: "Window buttons on the left"; subtitle: "Close, minimise and maximise on the left, like macOS"
+                Toggle { on: !!wn.d.buttonsLeft; onToggled: (v) => wn.set("buttonsLeft", [v]) } }
+            Setting { icon: "window-maximize"; title: "Hide title bars of maximised windows"
+                Toggle { on: !!wn.d.borderless; onToggled: (v) => wn.set("borderless", [v]) } }
+        }
+    }
+
+    Component {
+        id: searchPage
+        SubPage {
+            id: se
+            pageId: "search"
+            Setting { icon: "system-search"; title: "Start typing on the desktop to search"; subtitle: "Or press Alt+Space anywhere"
+                Toggle { on: !!se.d.typeToSearch; onToggled: (v) => se.set("typeToSearch", [v]) } }
+            Heading { text: "What search finds" }
+            Repeater {
+                model: se.d.runners || []
+                delegate: Setting {
+                    required property var modelData
+                    icon: "system-search"; title: modelData.name
+                    Toggle { on: modelData.on; onToggled: (v) => se.set("runner", [modelData.id, v]) }
+                }
+            }
+        }
+    }
+
+    Component {
+        id: cornersPage
+        SubPage {
+            id: hc
+            pageId: "corners"
+            Note { text: "Push the pointer into a corner of the screen to trigger an action." }
+            Repeater {
+                model: [["TopLeft", "Top-left corner"], ["TopRight", "Top-right corner"], ["BottomLeft", "Bottom-left corner"], ["BottomRight", "Bottom-right corner"]]
+                delegate: Setting {
+                    required property var modelData
+                    icon: "preferences-desktop-effects"; title: modelData[1]
+                    Pick {
+                        options: [["none", "Nothing"], ["overview", "Overview (all windows)"], ["desktop", "Show desktop"], ["lock", "Lock screen"]]
+                        current: (hc.d.corners || {})[modelData[0]] || "none"
+                        onPicked: (v) => hc.set("corner", [modelData[0], v])
+                    }
+                }
+            }
+            Heading { text: "Touchpad gestures" }
+            Note { text: "Three-finger swipe left/right switches desktops; four-finger swipe up opens Overview; three-finger swipe down shows all windows." }
+        }
+    }
+
+    // ---------------- Apps ----------------
+    Component {
+        id: defaultsPage
+        SubPage {
+            id: df
+            pageId: "defaults"
+            Loading { visible: !df.loaded }
+            Repeater {
+                model: df.d.kinds || []
+                delegate: Setting {
+                    required property var modelData
+                    icon: modelData.id === "browser" ? "internet-web-browser" : modelData.id === "mail" ? "internet-mail" : modelData.id === "files" ? "system-file-manager"
+                        : modelData.id === "terminal" ? "utilities-terminal" : modelData.id === "images" ? "image-x-generic" : modelData.id === "pdf" ? "application-pdf"
+                        : modelData.id === "music" ? "audio-x-generic" : modelData.id === "video" ? "video-x-generic" : modelData.id === "archives" ? "package-x-generic"
+                        : modelData.id === "office" ? "x-office-document" : "text-x-generic"
+                    title: modelData.title
+                    subtitle: modelData.candidates.length === 0 ? "No app installed for this" : ""
+                    Pick {
+                        visible: modelData.candidates.length > 0
+                        options: modelData.candidates.map(c => [c.id, c.name])
+                        current: modelData.current
+                        onPicked: (v) => df.set(modelData.id, [v])
+                    }
+                }
+            }
+        }
+    }
+
+    Component {
+        id: startupPage
+        SubPage {
+            id: st
+            pageId: "startup"
+            Note { text: "Apps that start when you sign in. Fewer startup apps means a faster start and more free memory." }
+            Loading { visible: !st.loaded }
+            Repeater {
+                model: st.d.entries || []
+                delegate: Setting {
+                    required property var modelData
+                    icon: modelData.icon; title: modelData.name
+                    subtitle: modelData.system ? "" : "Added by you"
+                    Button { visible: !modelData.system; text: "Remove"; onClicked: st.set("remove", [modelData.id]) }
+                    Toggle { on: modelData.enabled; onToggled: (v) => st.set("toggle", [modelData.id, v]) }
+                }
+            }
+            Setting {
+                icon: "list-add"; title: "Add an app"
+                Pick { id: startApp; options: (st.d.apps || []).map(a => [a.id, a.name]); current: ""; Layout.preferredWidth: 260 }
+                Button { text: "Add"; primary: true; onClicked: st.set("add", [st.d.apps[startApp.currentIndex].id]) }
+            }
+        }
+    }
+
+    // ---------------- Accounts ----------------
+    Component {
+        id: youPage
+        SubPage {
+            id: you
+            pageId: "accounts"
+            readonly property var me: d.me || {}
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 120
+                radius: 10
+                color: app.card
+                border.color: app.border
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.margins: 20
+                    spacing: 20
+                    Kirigami.Avatar { Layout.preferredWidth: 80; Layout.preferredHeight: 80
+                        source: you.me.icon ? "file://" + you.me.icon : "file:///usr/share/pixmaps/twilightos-avatar.png"; name: you.me.name || "" }
+                    ColumnLayout {
+                        spacing: 2
+                        Label { text: you.me.name || kuser.loginName; font.pixelSize: 18; font.weight: Font.DemiBold }
+                        Sub { text: (you.me.user || kuser.loginName) + "  ·  " + (you.me.admin ? "Administrator" : "Standard user") }
+                    }
+                    Item { Layout.fillWidth: true }
+                    Button { text: "Change picture…"; onClicked: picDialog.open() }
+                }
+            }
+            Setting {
+                icon: "user-identity"; title: "Your name"
+                Field { id: realName; text: you.me.name || "" }
+                Button { text: "Save"; primary: true; onClicked: you.set("realname", [realName.text]) }
+            }
+            Heading { text: "Password" }
+            Setting {
+                icon: "lock"; title: "Change your password"; subtitle: "You'll be asked for your current password"
+                Field { id: newPw; echoMode: TextInput.Password; placeholderText: "New password"; Layout.preferredWidth: 170 }
+                Field { id: newPw2; echoMode: TextInput.Password; placeholderText: "Confirm"; Layout.preferredWidth: 170 }
+                Button {
+                    text: "Change"; primary: true
+                    onClicked: {
+                        if (newPw.text.length < 4) { app.toast("Use at least 4 characters", true); return; }
+                        if (newPw.text !== newPw2.text) { app.toast("The passwords don't match", true); return; }
+                        app.withSecret(newPw.text, f => you.set("password", [f], () => { newPw.text = ""; newPw2.text = ""; }));
+                    }
+                }
+            }
+            Dialogs.FileDialog {
+                id: picDialog
+                nameFilters: ["Pictures (*.png *.jpg *.jpeg *.webp)"]
+                onAccepted: you.set("picture", [app.fileOf(selectedFile)])
+            }
+        }
+    }
+
+    Component {
+        id: signinPage
+        SubPage {
+            id: si
+            pageId: "accounts"
+            readonly property var lk: d.lock || {}
+            Setting {
+                icon: "system-lock-screen"; title: "Lock the screen after"
+                Pick {
+                    options: [[1, "1 minute"], [5, "5 minutes"], [10, "10 minutes"], [15, "15 minutes"], [30, "30 minutes"], [0, "Never"]]
+                    current: si.lk.autolock === false ? 0 : si.lk.timeout
+                    onPicked: (v) => { if (v === 0) si.set("autolock", [false]); else { si.set("autolock", [true]); si.set("timeout", [v]); } }
+                }
+            }
+            Setting { icon: "system-suspend"; title: "Ask for my password after sleep"
+                Toggle { on: !!si.lk.onResume; onToggled: (v) => si.set("onResume", [v]) } }
+            Setting {
+                icon: "user-identity"; title: "Sign in automatically"; subtitle: "Skip the sign-in screen when the PC starts (anyone at the PC gets in)"
+                Toggle { on: !!si.d.autologin && si.d.autologin === (si.d.me || {}).user
+                         onToggled: (v) => si.set("autologin", [v ? (si.d.me || {}).user : "off"]) }
+            }
+        }
+    }
+
+    Component {
+        id: usersPage
+        SubPage {
+            id: us
+            pageId: "accounts"
+            Note { visible: us.loaded && (us.d.others || []).length === 0; text: "Only you use this PC so far." }
+            Repeater {
+                model: us.d.others || []
+                delegate: Setting {
+                    required property var modelData
+                    icon: "user-identity"; title: modelData.name; subtitle: modelData.user + "  ·  " + (modelData.admin ? "Administrator" : "Standard user")
+                    Button { text: modelData.admin ? "Make standard user" : "Make administrator"; onClicked: us.set("admin", [modelData.path, !modelData.admin]) }
+                    Button { text: "Remove"; onClicked: us.set("remove", [modelData.uid]) }
+                }
+            }
+            Heading { text: "Add someone" }
+            Setting {
+                icon: "list-add-user"; title: "Name"
+                Field { id: auReal; placeholderText: "Full name"; onTextEdited: if (!auUser.touched) auUser.text = text.trim().split(/\s+/)[0].toLowerCase().replace(/[^a-z0-9_-]/g, "") }
+                Field { id: auUser; property bool touched: false; placeholderText: "User name"; onTextEdited: touched = true; Layout.preferredWidth: 160 }
+            }
+            Setting {
+                icon: "lock"; title: "Password"
+                Field { id: auPw; echoMode: TextInput.Password; placeholderText: "Password"; Layout.preferredWidth: 170 }
+                Sub { text: "Administrator" }
+                Toggle { id: auAdmin; on: false }
+                Button {
+                    text: "Add"; primary: true
+                    onClicked: app.withSecret(auPw.text, f => us.set("add", [auUser.text, auReal.text, auAdmin.shown, f], j => { if (j.ok) { auReal.text = ""; auUser.text = ""; auPw.text = ""; } }))
+                }
+            }
+        }
+    }
+
+    // ---------------- Privacy & security ----------------
+    Component {
+        id: firewallPage
+        SubPage {
+            id: fw
+            pageId: "firewall"
+            Note { visible: fw.loaded && !fw.d.installed; text: "The firewall isn't installed on this PC." }
+            Setting {
+                visible: !!fw.d.installed
+                icon: fw.d.enabled ? "security-high" : "security-low"; title: "Firewall"
+                subtitle: fw.d.enabled ? "Blocking incoming connections. Apps can still reach the internet." : "Off. Other devices on the network can reach open services on this PC."
+                Toggle { on: !!fw.d.enabled; onToggled: (v) => fw.set("enabled", [v]) }
+            }
+        }
+    }
+
+    Component {
+        id: walletPage
+        SubPage {
+            id: wl
+            pageId: "wallet"
+            Note { text: "Wi-Fi passwords and passwords saved by KDE apps are kept in an encrypted wallet that opens when you sign in." }
+            Setting { icon: "security-high"; title: "Save passwords in the wallet"
+                Toggle { on: !!wl.d.enabled; onToggled: (v) => wl.set("enabled", [v]) } }
+            Setting { icon: "lock"; title: "Lock the wallet when it isn't used"
+                Toggle { on: !!wl.d.closeIdle; onToggled: (v) => wl.set("closeIdle", [v]) } }
+        }
+    }
+
+    Component {
+        id: permissionsPage
+        SubPage {
+            id: pm
+            pageId: "permissions"
+            Note { text: "Apps installed from Flathub run in a sandbox. Choose what each one can use." }
+            Note { visible: pm.loaded && (!pm.d.installed || (pm.d.apps || []).length === 0); text: "No sandboxed apps are installed." }
+            Setting {
+                visible: (pm.d.apps || []).length > 0
+                icon: "view-app-grid"; title: "App"
+                Pick { options: (pm.d.apps || []).map(a => [a.id, a.name]); current: pm.arg; Layout.preferredWidth: 260
+                       onPicked: (v) => { pm.arg = v; pm.reload(); } }
+            }
+            Repeater {
+                model: pm.d.perms ? [["network", "Network and internet", "network-wireless"], ["home", "Your files (home folder)", "user-home"],
+                                     ["devices", "Devices (camera, game controllers)", "camera-web"], ["sound", "Sound", "audio-volume-high"]] : []
+                delegate: Setting {
+                    required property var modelData
+                    icon: modelData[2]; title: modelData[1]
+                    Toggle { on: !!pm.d.perms[modelData[0]]; onToggled: (v) => pm.set(modelData[0], [pm.arg, v]) }
+                }
+            }
+        }
+    }
+
+    // ---------------- Time & language ----------------
+    Component {
+        id: datetimePage
+        SubPage {
+            id: dt
+            pageId: "datetime"
+            Setting { icon: "preferences-system-time"; title: "Set the time automatically"; subtitle: "Uses internet time servers"
+                Toggle { on: !!dt.d.ntp; onToggled: (v) => dt.set("ntp", [v], () => app.refresh("time")) } }
+            Setting {
+                visible: dt.loaded && !dt.d.ntp
+                icon: "preferences-system-time"; title: "Date and time"; subtitle: "YYYY-MM-DD HH:MM"
+                Field { id: dtNow; text: dt.d.now || "" }
+                Button { text: "Set"; primary: true; onClicked: dt.set("time", [dtNow.text]) }
+            }
+            Setting {
+                icon: "preferences-system-time"; title: "Time zone"
+                Pick { options: (dt.d.zones || []).map(z => [z, z.replace(/_/g, " ")]); current: dt.d.tz; Layout.preferredWidth: 280
+                       onPicked: (v) => dt.set("tz", [v], () => app.refresh("time")) }
+            }
+            Heading { text: "Clock" }
+            Setting { icon: "chronometer"; title: "24-hour clock"
+                Toggle { on: !!dt.d.clock24; onToggled: (v) => dt.set("clock24", [v]) } }
+            Setting { icon: "chronometer"; title: "Show seconds in the top bar"; subtitle: "Updates the bar every second"
+                Toggle { on: !!dt.d.seconds; onToggled: (v) => dt.set("seconds", [v]) } }
+        }
+    }
+
+    Component {
+        id: languagePage
+        SubPage {
+            id: lg
+            pageId: "language"
+            Setting {
+                icon: "preferences-desktop-locale"; title: "Display language"; subtitle: "Menus and apps"
+                Pick { options: (lg.d.options || []).map(o => [o.code, o.name]); current: lg.d.language; Layout.preferredWidth: 260
+                       onPicked: (v) => lg.set("language", [v]) }
+            }
+            Setting {
+                icon: "preferences-desktop-locale"; title: "Regional format"; subtitle: "Dates, times, numbers and currency"
+                Pick { options: (lg.d.options || []).filter(o => (lg.d.generated || []).includes(o.code)).map(o => [o.code, o.name]); current: lg.d.formats
+                       Layout.preferredWidth: 260; onPicked: (v) => lg.set("formats", [v]) }
+            }
+            Note { text: "Changes apply the next time you sign in." }
+            Heading { text: "Typing" }
+            Setting { icon: "input-keyboard"; title: "Keyboard layouts and repeat"; chevron: true; onClicked: app.go("keyboard") }
+        }
+    }
+
+    Component {
+        id: accessPage
+        SubPage {
+            id: ac
+            pageId: "access"
+            Heading { text: "Vision" }
+            Setting { icon: "zoom-in"; title: "Magnifier"; subtitle: "Meta+= zooms in, Meta+- zooms out, Meta+0 resets"
+                Toggle { on: !!ac.d.zoom; onToggled: (v) => ac.set("zoom", [v]) } }
+            Setting {
+                icon: "edit-select"; title: "Pointer size"
+                Repeater {
+                    model: [[24, "Normal"], [32, "Large"], [48, "Larger"], [64, "Largest"]]
+                    delegate: Choice { required property var modelData; text: modelData[1]; selected: ac.d.cursorSize === modelData[0]; onClicked: ac.set("cursorSize", [modelData[0]]) }
+                }
+            }
+            Setting { icon: "preferences-desktop-font"; title: "Text size"; subtitle: "Change the font size"; chevron: true; onClicked: app.go("fonts") }
+            Setting { icon: "preferences-desktop-effects"; title: "Reduce motion"; subtitle: "Turn off animations"
+                Toggle { on: !!ac.d.reduceMotion; onToggled: (v) => ac.set("reduceMotion", [v]) } }
+            Setting {
+                icon: "preferences-desktop-text-to-speech"; title: "Screen reader"
+                subtitle: ac.d.orca ? "Reads out what's on the screen" : "No screen reader is installed (start TwilightOS with \"screen reader\" from the boot menu for spoken help)"
+                Toggle { visible: !!ac.d.orca; on: !!ac.d.screenReader; onToggled: (v) => ac.set("screenReader", [v]) }
+            }
+            Heading { text: "Keyboard" }
+            Setting { icon: "input-keyboard"; title: "Sticky keys"; subtitle: "Press Ctrl, Shift or Alt one at a time for shortcuts"
+                Toggle { on: !!ac.d.sticky; onToggled: (v) => ac.set("sticky", [v]) } }
+            Setting { icon: "input-keyboard"; title: "Slow keys"; subtitle: "Keys must be held briefly before they count"
+                Toggle { on: !!ac.d.slow; onToggled: (v) => ac.set("slow", [v]) } }
+            Setting { icon: "input-keyboard"; title: "Bounce keys"; subtitle: "Ignore quick repeated presses of the same key"
+                Toggle { on: !!ac.d.bounce; onToggled: (v) => ac.set("bounce", [v]) } }
+        }
+    }
+
+    // wallpaper from any picture
+    Dialogs.FileDialog {
+        id: wallpaperDialog
+        nameFilters: ["Pictures (*.jpg *.jpeg *.png *.webp)"]
+        onAccepted: sh.run("wallpaper-set " + app.q(app.fileOf(selectedFile)), () => app.refresh("wall"))
+    }
+
+    // toast
+    Rectangle {
+        visible: app.toastText !== ""
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 24
+        z: 100
+        radius: 8
+        width: toastLabel.implicitWidth + 36
+        height: 40
+        color: app.toastError ? "#7a2735" : Qt.darker(app.base, 1.35)
+        border.color: app.toastError ? "#ff6b81" : app.border
+        Label { id: toastLabel; anchors.centerIn: parent; text: app.toastText; color: "#ffffff"; font.pixelSize: 13 }
     }
 }

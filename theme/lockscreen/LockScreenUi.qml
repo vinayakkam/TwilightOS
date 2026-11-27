@@ -29,6 +29,7 @@ import org.kde.kscreenlocker as ScreenLocker
 
 import org.kde.plasma.private.sessions
 import org.kde.breeze.components
+import org.kde.plasma.plasma5support as P5Support
 
 Item {
     id: ui
@@ -320,14 +321,15 @@ Item {
                     id: password
                     Layout.preferredWidth: 300
                     Layout.preferredHeight: 40
-                    echoMode: TextInput.Password
+                    property bool reveal: false
+                    echoMode: reveal ? TextInput.Normal : TextInput.Password
                     placeholderText: i18ndc("plasma_shell_org.kde.plasma.desktop", "@info:placeholder in text field", "Password")
                     placeholderTextColor: Qt.rgba(1, 1, 1, 0.55)
                     color: "#ffffff"
                     font.family: "Inter"
                     font.pixelSize: 15
                     leftPadding: 14
-                    rightPadding: 14
+                    rightPadding: 42
                     focus: true
                     background: Rectangle {
                         radius: 6
@@ -345,8 +347,32 @@ Item {
                             visible: password.activeFocus
                         }
                     }
-                    onTextChanged: idleTimer.restart()
+                    onTextChanged: { idleTimer.restart(); if (!text.length) reveal = false; }
                     onAccepted: submit.clicked()
+
+                    // show / hide the password (eye button, like Windows)
+                    Item {
+                        visible: password.text.length > 0
+                        anchors.right: parent.right
+                        anchors.rightMargin: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 28; height: 28
+                        Rectangle { anchors.fill: parent; radius: 4; color: Qt.rgba(1, 1, 1, lockEye.containsMouse ? 0.12 : 0) }
+                        Kirigami.Icon {
+                            anchors.centerIn: parent
+                            width: 16; height: 16
+                            source: password.reveal ? "view-hidden" : "view-visible"
+                            color: "#ffffff"
+                            isMask: true
+                        }
+                        MouseArea {
+                            id: lockEye
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: { password.reveal = !password.reveal; password.forceActiveFocus(); }
+                        }
+                    }
                     Keys.onEscapePressed: (e) => { if (text.length) text = ""; else lockRoot.uiVisible = false; }
                 }
                 Button {
@@ -443,7 +469,9 @@ Item {
             anchors.margins: 28
             spacing: 6
 
-            Battery { visible: !lockRoot.uiVisible }
+            // only on PCs that have a battery (Plasma's indicator otherwise shows "0%")
+            P5Support.DataSource { id: pmSource; engine: "powermanagement"; connectedSources: ["Battery"] }
+            Battery { visible: !lockRoot.uiVisible && !!(pmSource.data["Battery"] && pmSource.data["Battery"]["Has Battery"]) }
             CornerButton {
                 visible: lockRoot.uiVisible && sessionManagement.canSwitchUser
                 iconName: "system-switch-user"

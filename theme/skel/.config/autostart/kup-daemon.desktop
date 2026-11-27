@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Backup Scheduler
+Exec=kup-daemon
+Icon=kup
+# off until backups are set up (Settings > Apps > Startup apps turns it back on)
+Hidden=true

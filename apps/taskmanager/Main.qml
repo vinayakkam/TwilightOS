@@ -93,7 +93,9 @@ QQC2.ApplicationWindow {
         enabled: app.page === "processes"
         flatList: true
         // columns: 0 name, 1 CPU, 2 memory
-        enabledAttributes: ["name", "usage", "vmPSS"]
+        // vmRSS (column 3, hidden) is readable for every process; vmPSS is not for
+        // privileged ones such as KWin
+        enabledAttributes: ["name", "usage", "vmPSS", "vmRSS"]
     }
     Process.ProcessController { id: controller; window: app }
 
@@ -298,14 +300,20 @@ QQC2.ApplicationWindow {
                 KItemModels.KSortFilterProxyModel {
                     id: sortedApps
                     sourceModel: appsModel
-                    sortColumn: 1               // CPU
+                    sortColumn: 3               // memory (RSS), biggest first
                     sortRoleName: "Value"
                     sortOrder: Qt.DescendingOrder
-                    filterKeyColumn: 0
-                    filterRoleName: "display"
-                    filterString: app.filter
-                    filterCaseSensitivity: Qt.CaseInsensitive
+                    filterKeyColumn: -1         // re-check a row when any column changes (memory arrives late)
+                    // Hide kernel threads (they have no memory of their own) and apply
+                    // the search box.
+                    filterRowCallback: function(row, parent) {
+                        const m = appsModel;
+                        if (!m.data(m.index(row, 3, parent), Qt.DisplayRole)) return false;
+                        if (!app.filter) return true;
+                        return String(m.data(m.index(row, 0, parent), Qt.DisplayRole)).toLowerCase().includes(app.filter.toLowerCase());
+                    }
                 }
+                Connections { target: app; function onFilterChanged() { sortedApps.invalidate(); } }
 
                 TableView {
                     id: table
@@ -344,7 +352,9 @@ QQC2.ApplicationWindow {
                             Label {
                                 Layout.fillWidth: true
                                 horizontalAlignment: cell.column === 0 ? Text.AlignLeft : Text.AlignRight
-                                text: cell.model.display || ""
+                                text: cell.column === 2 && !cell.model.display
+                                      ? (sortedApps.data(sortedApps.index(cell.row, 3), Qt.DisplayRole) || "")
+                                      : (cell.model.display || "")
                                 // heat the CPU / memory cells like Windows does
                                 color: cell.column === 1 && (cell.model.Value || 0) > 25 ? "#ffd0c2" : app.textColor
                             }

@@ -123,3 +123,10 @@ open-vm-tools
 hyperv
 qemu-guest-agent
 spice-vdagent
+
+# Settings: printing (socket-activated, no idle cost), firewall, OpenVPN import
+cups
+ufw
+networkmanager-openvpn
+# video and music player
+haruna

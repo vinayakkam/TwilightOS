@@ -1,47 +1,372 @@
+<div align="center">
+
+<img src="theme/branding/twilightos-logo.svg" width="96" alt="TwilightOS logo">
+
 # TwilightOS
 
-Arch-based Linux with a KDE Plasma 6 desktop that looks like Windows 11 and borrows
-macOS conveniences (Spotlight-style search, hot corners, Quick Look, gestures).
-*Formerly "NovaOS".*
+**A calm, familiar desktop on Arch Linux.**
+KDE Plasma 6, reworked so it feels at home for people coming from Windows, with a few
+macOS-style conveniences, its own look, and an installed desktop that idles well under
+1 GB of RAM.
 
-## Layout
+[Download](#download) · [Tour](#tour) · [Install](#installing) · [Performance](#performance) · [Build it yourself](#building-from-source)
 
-| Path | What |
+![TwilightOS desktop](docs/screenshots/desktop.jpg)
+
+</div>
+
+---
+
+## Highlights
+
+- **Its own desktop.** A slim floating top bar (active app, date and time, CPU/RAM
+  meters, notifications, Quick Settings) and a floating dock. The look is navy with
+  amber accents ("Twilight"), the Inter font, and an original icon set.
+- **The Dusk launcher.** Not a Start-menu clone. On the left: a big clock, search (apps,
+  files, maths), folder shortcuts and recent items. On the right: your favourites, or
+  all apps.
+- **Windows-style tools, written for TwilightOS.** Settings, Task Manager and
+  Quick Settings all follow the accent colour, and their icons recolour with it.
+  **Every setting is changed inside the Settings app**. It never hands you off to KDE's
+  own control panels.
+- **Zero CPU at idle.** An idle desktop uses 0.0% CPU for every process: the widgets are
+  event-driven and there are no watchdog timers.
+- **Setup, the installer.** A step-by-step installer like Windows Setup: language,
+  disk, account, then a progress screen. It installs onto btrfs with snapshots and the
+  TwilightOS boot menu.
+- **Themed boot and sign-in.** A GRUB boot menu, sign-in screen, lock screen and
+  sign-out screen in the same style.
+- **Light and dark.** Twilight Dark and Twilight Light. Every TwilightOS widget and app
+  follows the switch, as do the accent colours.
+- **Light on memory.** About 840 MB for an idle installed desktop, with zram swap and
+  idle background services trimmed. See [Performance](#performance).
+- **Ready to use.** Firefox, ONLYOFFICE, Dolphin, Konsole (with a TwilightOS greeting),
+  Kate, Okular, Gwenview, Haruna (video and music), Spectacle, Ark, Discover, Wine,
+  printing (CUPS) and a firewall (on by default after install).
+
+No Microsoft or Apple logos, fonts, icons or wallpapers are used anywhere.
+
+---
+
+## Download
+
+The latest ISO is on the **[Releases page](https://github.com/vinayakkam/TwilightOS/releases/latest)**.
+
+The ISO is about 3 GB and GitHub limits release files to 2 GB, so it comes in two parts.
+Join them after downloading (replace `VERSION` with the version in the file names):
+
+**Windows (PowerShell or Command Prompt)**
+
+```powershell
+cmd /c copy /b twilightos-VERSION-x86_64.iso.part1 + twilightos-VERSION-x86_64.iso.part2 twilightos-VERSION-x86_64.iso
+```
+
+**Linux / macOS**
+
+```sh
+cat twilightos-VERSION-x86_64.iso.part1 twilightos-VERSION-x86_64.iso.part2 > twilightos-VERSION-x86_64.iso
+```
+
+Then check the result against the `.sha256` file from the release:
+
+```powershell
+Get-FileHash twilightos-VERSION-x86_64.iso -Algorithm SHA256   # Windows
+```
+
+```sh
+sha256sum -c twilightos-VERSION-x86_64.iso.sha256              # Linux
+```
+
+**Make a USB stick:**
+- **Ventoy:** copy the ISO onto the stick.
+- **Rufus:** choose *DD image mode* when asked.
+- **Linux:** `sudo dd if=twilightos-…iso of=/dev/sdX bs=4M status=progress oflag=sync`.
+
+Then boot from it. **Turn Secure Boot off** first: the boot loader isn't signed yet.
+
+### System requirements
+
+| | Minimum | Recommended |
+|---|---|---|
+| CPU | 64-bit x86 (x86_64) | 4 cores |
+| Memory | 2 GB | 4 GB or more |
+| Disk (to install) | 20 GB | 64 GB SSD |
+| Firmware | UEFI (BIOS boots the live ISO too) | UEFI, Secure Boot off |
+| Graphics | Anything with a KMS driver | Intel / AMD; NVIDIA via the `-Nvidia` build |
+
+---
+
+## Tour
+
+### Boot menu
+
+The ISO and installed systems share one GRUB theme: the Denali photo under a navy veil,
+a glass menu, an amber selection and a countdown.
+
+![Boot menu](docs/screenshots/grub.jpg)
+
+### Sign in, lock and sign out
+
+| Sign-in screen | Lock screen |
 |---|---|
-| `iso/` | archiso profile (from releng). `symlinks.list` holds the airootfs symlinks; `packages.nvidia` is optional |
-| `theme/` | Global Theme + layout script, `/etc/xdg` defaults, `/etc/skel`, wallpaper and logo (original SVGs) |
-| `plasmoids/` | Windows 11-style Start menu plasmoid (skeleton) |
-| `apps/` | Rust apps: `quicklook`, `winlayer` (Cargo workspace) and `welcome` (Tauri 2), all stubs |
-| `calamares/` | Installer branding + how to add Calamares |
-| `scripts/` | `build-iso.sh` (Linux), `build-iso.ps1` (Windows → WSL), `test-vm.ps1` (VirtualBox) |
+| ![Sign-in screen](docs/screenshots/login.jpg) | ![Lock screen](docs/screenshots/lock.jpg) |
 
-## Build the ISO (Windows host)
+Both password boxes have an eye button to show what you typed.
 
-```powershell
-.\scripts\build-iso.ps1            # add -Nvidia for the NVIDIA open drivers
+**Ctrl+Alt+Del** opens the sign-out screen: Lock, Sign out, Sleep, Restart and Shut down
+in one place.
+
+![Sign-out screen](docs/screenshots/logout.jpg)
+
+### Desktop
+
+A slim floating top bar and a floating dock that stays visible, so windows stop above it
+instead of covering it.
+
+- **Top bar:** shows the active app on the left and the date and time in the middle. On
+  the right are live CPU/RAM bars, the notifications bell, and a Quick Settings button
+  that covers network, sound and battery.
+- **Hot corner:** the top-left corner opens Overview, macOS-style.
+
+![Desktop](docs/screenshots/desktop.jpg)
+
+### Dusk launcher
+
+Press the **Win/Meta** key or the dock's first button.
+
+- **Left panel:** a clock, search, folder shortcuts (Documents, Downloads, Pictures,
+  Music, Home) and your recent items, with a one-click **Clear**.
+- **Right shelf:** two tabs, *Favourites* and *All apps*. Right-click any app to pin or
+  unpin it.
+
+| Favourites | Search |
+|---|---|
+| ![Launcher](docs/screenshots/start.jpg) | ![Launcher search](docs/screenshots/start-search.jpg) |
+
+### Quick Settings and notifications
+
+**Win+A** (or a click on the network/volume icons) opens Quick Settings:
+- **Toggles:** Wi-Fi, Bluetooth, Airplane mode, Night light, Do not disturb and Dark mode.
+- **Sliders:** volume and brightness.
+- **Footer:** battery status, plus buttons for Settings and Power.
+
+The bell opens notification history.
+
+| Quick Settings | Notifications |
+|---|---|
+| ![Quick Settings](docs/screenshots/quicksettings.jpg) | ![Notifications](docs/screenshots/notifications.jpg) |
+
+### CPU and memory at a glance
+
+Click the CPU/RAM bars for a live monitor with:
+- **Graphs:** CPU and memory over the last two minutes.
+- **Memory breakdown:** an exact split into in use, cache, available, compressed (zram)
+  and swap.
+- **Busiest processes:** the top few, with a button for Task Manager.
+
+Memory is counted the way Windows Task Manager does: in use = total − available.
+
+![CPU and memory monitor](docs/screenshots/meters.jpg)
+
+### Settings
+
+A Windows-style Settings app. Open it with **Win+I**. Everything is handled inside
+the app, and changes apply immediately:
+
+| Page | What you can change |
+|---|---|
+| **System** | Display (resolution, refresh rate, scale, orientation, multiple screens), night light, sound (outputs, inputs, per-app volume), notifications (Do not disturb, pop-up position and timing), screen and sleep, power button and lid, storage clean-up, device name and specs |
+| **Bluetooth & devices** | Pair, connect and remove Bluetooth devices; mouse and touchpad (speed, precision, natural scrolling, tap to click); keyboard layouts and repeat; printers; phone link (KDE Connect) |
+| **Network & internet** | Wi-Fi (connect with a password right there), airplane mode, connection properties (automatic connect, metered, static IP, DNS), VPN (WireGuard and OpenVPN files), proxy |
+| **Personalisation** | Dark or light, accent colour, wallpaper, fonts, icons, animations and effects, window behaviour (snapping, focus, buttons on the left) |
+| **Taskbar** | Floating top bar, dock behaviour, what search finds, hot corners |
+| **Apps** | Default apps (browser, email, files, photos, PDF, music, video, documents, terminal), startup apps, Windows apps (Wine) |
+| **Accounts** | Your name, picture and password; sign-in options (auto-lock, password after sleep, automatic sign-in); add, remove and promote other users |
+| **Privacy & security** | Screen lock, activity history, search indexing, firewall, saved passwords, app permissions (Flatpak) |
+| **Time & language** | Automatic time, time zone, 24-hour clock, seconds in the top bar, display language, regional formats, accessibility (magnifier, pointer size, reduce motion, sticky, slow and bounce keys) |
+
+Changes that need administrator rights (device name, other users, automatic sign-in,
+firewall, printers) ask for your password through the standard system prompt.
+
+| Home | Personalisation |
+|---|---|
+| ![Settings home](docs/screenshots/settings-home.jpg) | ![Settings personalisation](docs/screenshots/settings-personalise.jpg) |
+
+| Display | Sound |
+|---|---|
+| ![Settings display](docs/screenshots/settings-display.jpg) | ![Settings sound](docs/screenshots/settings-sound.jpg) |
+
+| Default apps | Your info |
+|---|---|
+| ![Settings default apps](docs/screenshots/settings-defaults.jpg) | ![Settings your info](docs/screenshots/settings-you.jpg) |
+
+### Task Manager
+
+**Ctrl+Shift+Esc**, like on Windows.
+- **Processes:** sorted by memory, with search and End task.
+- **Performance:** CPU, memory, disk and network graphs.
+- **Startup apps.**
+
+| Processes | Performance |
+|---|---|
+| ![Task Manager](docs/screenshots/taskmanager.jpg) | ![Task Manager performance](docs/screenshots/taskmanager-perf.jpg) |
+
+### Files and terminal
+
+Dolphin with TwilightOS folder icons, and Konsole with the Twilight colour scheme and a
+TwilightOS greeting (fastfetch).
+
+| Files | Terminal |
+|---|---|
+| ![Files](docs/screenshots/files.jpg) | ![Terminal](docs/screenshots/terminal.jpg) |
+
+### Light mode
+
+Switch in Settings → Personalisation, or with the Dark mode tile in Quick Settings.
+
+| Desktop | Launcher | Settings |
+|---|---|---|
+| ![Light desktop](docs/screenshots/light-desktop.jpg) | ![Light launcher](docs/screenshots/light-start.jpg) | ![Light settings](docs/screenshots/light-settings.jpg) |
+
+---
+
+## Installing
+
+Boot the ISO and double-click **Install TwilightOS** on the desktop. You can also find
+it in the launcher.
+
+| 1. Language and region | 2. Where to install |
+|---|---|
+| ![Setup: language](docs/screenshots/setup-1-language.jpg) | ![Setup: disk](docs/screenshots/setup-2-disk.jpg) |
+| **3. Your account** | **4. Ready to install** |
+| ![Setup: account](docs/screenshots/setup-3-account.jpg) | ![Setup: summary](docs/screenshots/setup-4-ready.jpg) |
+| **5. Installing** | **6. Done** |
+| ![Setup: installing](docs/screenshots/setup-5-installing.jpg) | ![Setup: done](docs/screenshots/setup-6-done.jpg) |
+
+**Keyboard:** Alt+N goes to the next step, Alt+B goes back, and Tab moves between fields.
+
+**What Setup does:**
+- **Disk layout:** erases the chosen disk and creates GPT with a 1 GB EFI partition
+  (UEFI) or a BIOS boot partition (BIOS).
+- **Filesystem:** btrfs with zstd compression and the subvolumes `@`, `@home`,
+  `@snapshots`, `@var_log` and `@pkg`. Snapper is configured.
+- **System copy:** copies the system from the ISO, then removes the live session's
+  settings (auto-login, passwordless sudo, live user).
+- **Your account:** a password account in the `wheel` group, with sudo access. The root
+  account is locked.
+- **Region:** sets the time zone, language and keyboard you chose.
+- **Boot loader:** installs the TwilightOS GRUB boot menu, plus the fallback boot path
+  for firmware that forgets boot entries.
+
+> Setup uses the **whole disk**. Dual-boot partitioning isn't supported yet. Use a
+> separate disk, or partition by hand with KDE Partition Manager (included).
+
+Installs typically take 5–15 minutes. The full log is in `/run/twilightos-install/install.log`.
+
+---
+
+## Keyboard shortcuts
+
+| Keys | Action |
+|---|---|
+| **Win** | Dusk launcher |
+| **Win+A** | Quick Settings |
+| **Win+I** | Settings |
+| **Win+E** | Files (Dolphin) |
+| **Ctrl+Alt+T** | Terminal |
+| **Ctrl+Shift+Esc** | Task Manager |
+| **Ctrl+Alt+Del** | Sign-out screen |
+| **Win+L** | Lock |
+| **Alt+Space** / **Alt+F2** | Search anything (KRunner) |
+| **Win+←/→/↑** | Snap or maximise windows |
+| **Print** | Screenshot (Spectacle) |
+| Top-left corner | Overview |
+
+---
+
+## Performance
+
+All figures were measured in a VirtualBox VM (4 cores, 6 GB RAM, 3D acceleration on)
+right after sign-in. "In use" is total − available, the Windows Task Manager figure.
+
+| | In use | Notes |
+|---|---|---|
+| **Installed system, idle desktop** | **≈ 840 MB** | 928 MB with a terminal open |
+| Live session (ISO), idle desktop | ≈ 1.0 GB | includes the live overlay kept in RAM |
+| CPU at idle, all processes | **0.0 %** | measured over 60 s with `top`; the VM's own virtual-hardware interrupts add about 1–2 % that real PCs don't have |
+
+Biggest processes on an idle desktop: plasmashell ≈ 250 MB and KWin ≈ 250 MB. Everything
+else is under 60 MB each.
+
+**What keeps it lean:**
+- **Memory settings:** zram swap (zstd), `MALLOC_ARENA_MAX=2` for Plasma, and blur and
+  contrast effects off by default.
+- **Fewer background services:** unused KDE background modules are disabled, and KDE
+  Connect only runs if a device is paired. No KWallet or Baloo indexing in the live
+  session. The systray and its helpers (xembedsniproxy, gmenudbusmenuproxy, kaccess) are
+  gone.
+- **Nothing wakes the CPU when idle:**
+  - The top-bar meters read `/proc` every 3 seconds without starting any process, and
+    redraw only when a number actually changes.
+  - The clock wakes once a minute.
+  - Quick Settings checks status every 2 minutes while closed, and at once when opened.
+  - The kernel watchdogs are off (`nowatchdog`), and disk writeback runs every 15 s
+    instead of 5 s.
+  - Printing (CUPS) starts only when something prints.
+
+---
+
+## Building from source
+
+The ISO is built with [archiso](https://gitlab.archlinux.org/archlinux/archiso) on Arch
+Linux: natively, or in WSL on Windows.
+
+```sh
+# On Arch Linux
+sudo pacman -S --needed archiso git rsync librsvg base-devel grub inter-font fontconfig
+sudo bash scripts/build-iso.sh            # ISO -> out/
 ```
 
-Runs `scripts/build-iso.sh` as root in the `archlinux` WSL distro. The work dir is
-`/var/tmp/twilightos-build` on the WSL disk (`D:\WSL\Arch\ext4.vhdx`), and the ISO lands in `out\`.
-The Fluent icon and KDE themes (GPL-3.0, vinceliuice) are fetched at pinned commits during the build.
-
-Inside Linux directly: `sudo bash scripts/build-iso.sh`.
-
-## Test in VirtualBox
-
 ```powershell
-.\scripts\test-vm.ps1
+# On Windows, with an "archlinux" WSL distro
+.\scripts\build-iso.ps1                   # add -Nvidia for the NVIDIA open drivers
+.\scripts\test-vm.ps1                     # boot the newest ISO in VirtualBox
 ```
 
-Recreates the `TwilightOS-Test` VM in `D:\VirtualBox\VMs` (EFI, 4 CPUs, 6 GB RAM, 128 MB VRAM,
-VMSVGA, 40 GB VDI) with the newest ISO attached and boots it.
+A build takes 10–15 minutes. GitHub Actions also builds the ISO on every push
+(`.github/workflows/build-iso.yml`).
 
-## Desktop defaults
+### Project layout
 
-- One floating bottom panel: start button and pinned apps centered, tray and clock on the right.
-- Fluent (rounded, light) Plasma style, window decorations, Kvantum and icons; Inter font.
-- KRunner on **Meta+Space** (Spotlight), free-floating; typing on the desktop opens it.
-- Top-left hot corner opens **Overview**. Touchpad gestures are KWin Wayland's built-in ones.
-- The live session auto-logs in as `twilight` (no password, passwordless sudo).
+| Path | What's there |
+|---|---|
+| `iso/` | archiso profile: package list, boot menus, live-session services |
+| `theme/` | Look-and-feel package and layout, colour schemes, icons (`generate.mjs`), GRUB, SDDM, lock and sign-out screens, terminal greeting, `/etc/xdg` and `/etc/skel` defaults |
+| `plasmoids/` | Top bar and launcher widgets: Dusk launcher, Quick Settings, CPU/RAM meters, clock, active-window title |
+| `apps/settings` | Settings app (QML) and its shell helper |
+| `apps/taskmanager` | Task Manager (QML, KSysGuard models) |
+| `apps/setup` | Setup: the installer window and its root backend `twilightos-install` |
+| `packages/` | PKGBUILDs built into a local repo during the build (ONLYOFFICE) |
+| `scripts/` | Build, GRUB-theme generation and VirtualBox test scripts |
 
-No Microsoft or Apple logos, fonts, icons or wallpapers are used.
+---
+
+## Known limitations
+
+- Secure Boot is not supported yet (unsigned boot loader).
+- Setup installs to a whole disk only; no side-by-side install with Windows yet.
+- On BIOS machines the live ISO shows the plain boot menu (the themed one is UEFI);
+  installed systems get the themed menu on both.
+- Updates come straight from Arch Linux (`sudo pacman -Syu` or Discover). There is no
+  TwilightOS update channel yet.
+
+## Credits
+
+TwilightOS is built on [Arch Linux](https://archlinux.org) and
+[KDE Plasma](https://kde.org/plasma-desktop/), and uses the
+[Inter](https://rsms.me/inter/) typeface (SIL Open Font License). The Denali wallpaper
+and the Twilight colours come from the
+[Twilight desktop](https://github.com/vinayakkam/twilight-desktop) project.
+
+The TwilightOS code, icons and themes in this repository are under the [MIT License](LICENSE).
+Bundled software keeps its own licences.

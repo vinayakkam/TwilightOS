@@ -1,0 +1,1309 @@
+#!/usr/bin/env python3
+"""TwilightOS Settings: back end for the detail pages (runs as the user).
+
+    twilightos-settings-pages get <page> [arg]      -> JSON state of a page
+    twilightos-settings-pages set <page> <key> ...  -> JSON {"ok": bool, "msg": str}
+
+Everything is changed through the same tools and config files KDE itself uses
+(kwriteconfig6, kscreen-doctor, pactl, nmcli, KWin's D-Bus, AccountsService ...),
+so changes made here and elsewhere stay in step. Admin-only changes go through
+twilightos-settings-root (pkexec) or through services that ask polkit themselves.
+"""
+import configparser
+import glob
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+
+HOME = os.path.expanduser("~")
+CFG = os.path.join(HOME, ".config")
+ROOT_HELPER = "/usr/local/bin/twilightos-settings-root"
+
+
+# ----------------------------------------------------------------- helpers
+def run(*cmd, inp=None, timeout=20):
+    try:
+        p = subprocess.run(list(cmd), input=inp, capture_output=True, text=True, timeout=timeout)
+        return p.returncode, p.stdout, p.stderr
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 127, "", str(e)
+
+
+def out(*cmd, **kw):
+    return run(*cmd, **kw)[1].strip()
+
+
+def have(tool):
+    return shutil.which(tool) is not None
+
+
+def rc(file, group, key, default=""):
+    """kreadconfig6. group may be a list for nested groups."""
+    groups = group if isinstance(group, list) else [group]
+    args = ["kreadconfig6", "--file", file]
+    for g in groups:
+        args += ["--group", g]
+    args += ["--key", key, "--default", str(default)]
+    return out(*args)
+
+
+def wc(file, group, key, value, typ=None):
+    groups = group if isinstance(group, list) else [group]
+    args = ["kwriteconfig6", "--file", file]
+    for g in groups:
+        args += ["--group", g]
+    args += ["--key", key]
+    if typ:
+        args += ["--type", typ]
+    if value is None:
+        args += ["--delete"]
+    else:
+        args += [str(value)]
+    return run(*args)[0] == 0
+
+
+def b(v):
+    return str(v).lower() in ("true", "1", "yes", "on")
+
+
+def dbus_session(dest, path, iface_method, *args):
+    return run("dbus-send", "--session", "--type=method_call", "--dest=" + dest, path, iface_method, *args)
+
+
+def kwin_reconfigure():
+    dbus_session("org.kde.KWin", "/KWin", "org.kde.KWin.reconfigure")
+
+
+def notify_kglobal(change, arg=0):
+    # KGlobalSettings change types: 0 palette, 1 font, 2 style, 3 settings, 4 icon, 5 cursor
+    run("dbus-send", "--session", "--type=signal", "/KGlobalSettings",
+        "org.kde.KGlobalSettings.notifyChange", "int32:%d" % change, "int32:%d" % arg)
+
+
+def ok(msg=""):
+    return {"ok": True, "msg": msg}
+
+
+def fail(msg):
+    return {"ok": False, "msg": msg}
+
+
+def read_secret(path):
+    """Passwords arrive in a private file (written by the Settings window)."""
+    try:
+        with open(path) as f:
+            s = f.read().rstrip("\n")
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    return s
+
+
+def desktop_entries():
+    """Installed apps: {id: {name, icon, mime[], cats[], nodisplay}}"""
+    apps = {}
+    dirs = ["/usr/share/applications", os.path.join(HOME, ".local/share/applications")]
+    for d in dirs:
+        for f in sorted(glob.glob(os.path.join(d, "*.desktop"))):
+            cp = configparser.ConfigParser(interpolation=None, strict=False)
+            cp.optionxform = str
+            try:
+                cp.read(f, encoding="utf-8")
+                e = cp["Desktop Entry"]
+            except Exception:
+                continue
+            if e.get("Type", "Application") != "Application":
+                continue
+            apps[os.path.basename(f)] = {
+                "name": e.get("Name", os.path.basename(f)),
+                "icon": e.get("Icon", "application-x-executable"),
+                "mime": [m for m in e.get("MimeType", "").split(";") if m],
+                "cats": [c for c in e.get("Categories", "").split(";") if c],
+                "nodisplay": b(e.get("NoDisplay", "false")) or b(e.get("Hidden", "false")),
+                "exec": e.get("Exec", ""),
+            }
+    return apps
+
+
+# ================================================================= pages
+# ---------------------------------------------------------------- about
+def get_about(_):
+    return {"hostname": out("hostnamectl", "--static") or out("uname", "-n"),
+            "pretty": out("hostnamectl", "--pretty")}
+
+
+def set_about(key, args):
+    if key == "rename":
+        name = args[0].strip()
+        if not re.fullmatch(r"[A-Za-z0-9-]{1,63}", name):
+            return fail("Use letters, numbers and - (up to 63).")
+        code, _, err = run("hostnamectl", "set-hostname", name, timeout=120)
+        return ok("Renamed to " + name) if code == 0 else fail(err.strip() or "Could not rename")
+    return fail("unknown")
+
+
+# --------------------------------------------------------------- display
+ROT = {1: "normal", 2: "left", 4: "inverted", 8: "right"}
+
+
+def get_display(_):
+    code, o, _ = run("kscreen-doctor", "-j")
+    if code != 0:
+        return {"outputs": []}
+    try:
+        j = json.loads(o)
+    except ValueError:
+        return {"outputs": []}
+    outs = []
+    for x in j.get("outputs", []):
+        if not x.get("connected"):
+            continue
+        modes = x.get("modes", [])
+        sizes = {}
+        for m in modes:
+            s = m["size"]
+            key = "%dx%d" % (s["width"], s["height"])
+            sizes.setdefault(key, []).append({"id": str(m["id"]), "hz": round(m["refreshRate"], 2)})
+        cur = next((m for m in modes if str(m["id"]) == str(x.get("currentModeId"))), None)
+        outs.append({
+            "name": x.get("name"),
+            "enabled": x.get("enabled", True),
+            "primary": x.get("priority", 1) == 1,
+            "scale": x.get("scale", 1),
+            "rotation": ROT.get(x.get("rotation", 1), "normal"),
+            "size": ("%dx%d" % (cur["size"]["width"], cur["size"]["height"])) if cur else "",
+            "hz": round(cur["refreshRate"], 2) if cur else 0,
+            "modeId": str(x.get("currentModeId", "")),
+            "sizes": sorted(({"size": k, "rates": sorted(v, key=lambda r: -r["hz"])} for k, v in sizes.items()),
+                            key=lambda s: -int(s["size"].split("x")[0]) * int(s["size"].split("x")[1])),
+        })
+    return {"outputs": outs}
+
+
+def set_display(key, args):
+    name = args[0]
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", name):
+        return fail("bad output")
+    if key == "mode":
+        arg = "output.%s.mode.%s" % (name, args[1])
+    elif key == "scale":
+        arg = "output.%s.scale.%s" % (name, float(args[1]))
+    elif key == "rotation":
+        if args[1] not in ("normal", "left", "right", "inverted"):
+            return fail("bad rotation")
+        arg = "output.%s.rotation.%s" % (name, args[1])
+    elif key == "enabled":
+        arg = "output.%s.%s" % (name, "enable" if b(args[1]) else "disable")
+    elif key == "primary":
+        arg = "output.%s.priority.1" % name
+    else:
+        return fail("unknown")
+    code, _, err = run("kscreen-doctor", arg)
+    return ok() if code == 0 else fail(err.strip())
+
+
+# ----------------------------------------------------------------- sound
+def _pactl_json(*what):
+    code, o, _ = run("pactl", "-f", "json", *what)
+    try:
+        return json.loads(o) if code == 0 else []
+    except ValueError:
+        return []
+
+
+def _vol(d):
+    try:
+        ch = list(d.get("volume", {}).values())
+        return round(sum(int(c["value_percent"].rstrip("%")) for c in ch) / max(1, len(ch)))
+    except Exception:
+        return 0
+
+
+def get_sound(_):
+    dsink, dsrc = out("pactl", "get-default-sink"), out("pactl", "get-default-source")
+    outs = [{"name": s["name"], "desc": s.get("description", s["name"]), "vol": _vol(s), "muted": s.get("mute", False),
+             "default": s["name"] == dsink} for s in _pactl_json("list", "sinks")]
+    ins = [{"name": s["name"], "desc": s.get("description", s["name"]), "vol": _vol(s), "muted": s.get("mute", False),
+            "default": s["name"] == dsrc} for s in _pactl_json("list", "sources")
+           if not s["name"].endswith(".monitor")]
+    apps = []
+    for s in _pactl_json("list", "sink-inputs"):
+        p = s.get("properties", {})
+        apps.append({"index": s["index"], "name": p.get("application.name", p.get("media.name", "App")),
+                     "icon": p.get("application.icon_name", "audio-volume-high"), "vol": _vol(s), "muted": s.get("mute", False)})
+    return {"outputs": outs, "inputs": ins, "apps": apps}
+
+
+def set_sound(key, args):
+    t = {"output": "sink", "input": "source"}
+    if key in ("default-output", "default-input"):
+        code = run("pactl", "set-default-" + t[key.split("-")[1]], args[0])[0]
+    elif key in ("output-volume", "input-volume"):
+        code = run("pactl", "set-%s-volume" % t[key.split("-")[0]], args[0], "%d%%" % int(args[1]))[0]
+    elif key in ("output-mute", "input-mute"):
+        code = run("pactl", "set-%s-mute" % t[key.split("-")[0]], args[0], "1" if b(args[1]) else "0")[0]
+    elif key == "app-volume":
+        code = run("pactl", "set-sink-input-volume", args[0], "%d%%" % int(args[1]))[0]
+    elif key == "app-mute":
+        code = run("pactl", "set-sink-input-mute", args[0], "1" if b(args[1]) else "0")[0]
+    else:
+        return fail("unknown")
+    return ok() if code == 0 else fail("Could not change the sound setting")
+
+
+# --------------------------------------------------------- notifications
+def get_notifications(_):
+    return {
+        "position": rc("plasmanotifyrc", "Notifications", "PopupPosition", "CloseToWidget"),
+        "timeout": int(rc("plasmanotifyrc", "Notifications", "PopupTimeout", "5000") or 5000),
+        "lowPriority": b(rc("plasmanotifyrc", "Notifications", "LowPriorityPopups", "true")),
+        "critical": b(rc("plasmanotifyrc", "Notifications", "CriticalInFullscreen", "true")),
+        "badges": b(rc("plasmanotifyrc", "Badges", "InTaskManager", "true")),
+        "jobs": b(rc("plasmanotifyrc", "Jobs", "PermanentPopups", "true")),
+        "dnd": rc("plasmanotifyrc", "DoNotDisturb", "Until", "").startswith("2099"),
+    }
+
+
+def set_notifications(key, args):
+    v = args[0]
+    m = {"position": ("Notifications", "PopupPosition"), "timeout": ("Notifications", "PopupTimeout"),
+         "lowPriority": ("Notifications", "LowPriorityPopups"), "critical": ("Notifications", "CriticalInFullscreen"),
+         "badges": ("Badges", "InTaskManager"), "jobs": ("Jobs", "PermanentPopups")}
+    if key == "dnd":
+        wc("plasmanotifyrc", "DoNotDisturb", "Until", "2099,1,1,0,0,0" if b(v) else None)
+        return ok()
+    if key not in m:
+        return fail("unknown")
+    if key in ("lowPriority", "critical", "badges", "jobs"):
+        v = "true" if b(v) else "false"
+    wc("plasmanotifyrc", m[key][0], m[key][1], v)
+    return ok()
+
+
+# ----------------------------------------------------------------- power
+def _has_battery():
+    return any(os.path.basename(p).startswith("BAT") for p in glob.glob("/sys/class/power_supply/*"))
+
+
+def get_power(_):
+    prof = {}
+    for p in ("AC", "Battery"):
+        def g(grp, key, d):
+            return rc("powerdevilrc", [p, grp], key, d)
+        off_on = b(g("Display", "TurnOffDisplayWhenIdle", "true"))
+        sus = g("SuspendAndShutdown", "AutoSuspendAction", "1" if p == "Battery" else "0")
+        prof[p] = {
+            "screenOff": int(g("Display", "TurnOffDisplayIdleTimeoutSec", "600")) if off_on else 0,
+            "sleep": int(g("SuspendAndShutdown", "AutoSuspendIdleTimeoutSec", "900")) if sus not in ("0", "") else 0,
+            "lid": g("SuspendAndShutdown", "LidAction", "1"),
+            "powerButton": g("SuspendAndShutdown", "PowerButtonAction", "16"),
+        }
+    return {"battery": _has_battery(), "profiles": prof}
+
+
+def set_power(key, args):
+    p, v = args[0], args[1]
+    if p not in ("AC", "Battery", "LowBattery"):
+        return fail("bad profile")
+    v_int = int(v)
+    if key == "screenOff":
+        wc("powerdevilrc", [p, "Display"], "TurnOffDisplayWhenIdle", "true" if v_int > 0 else "false")
+        if v_int > 0:
+            wc("powerdevilrc", [p, "Display"], "TurnOffDisplayIdleTimeoutSec", v_int)
+    elif key == "sleep":
+        wc("powerdevilrc", [p, "SuspendAndShutdown"], "AutoSuspendAction", "1" if v_int > 0 else "0")
+        if v_int > 0:
+            wc("powerdevilrc", [p, "SuspendAndShutdown"], "AutoSuspendIdleTimeoutSec", v_int)
+    elif key in ("lid", "powerButton"):
+        wc("powerdevilrc", [p, "SuspendAndShutdown"], "LidAction" if key == "lid" else "PowerButtonAction", v_int)
+    else:
+        return fail("unknown")
+    dbus_session("org.kde.Solid.PowerManagement", "/org/kde/Solid/PowerManagement",
+                 "org.kde.Solid.PowerManagement.reparseConfiguration")
+    dbus_session("org.kde.Solid.PowerManagement", "/org/kde/Solid/PowerManagement",
+                 "org.kde.Solid.PowerManagement.refreshStatus")
+    return ok()
+
+
+# ------------------------------------------------------------- bluetooth
+def _bt():
+    return bool(glob.glob("/sys/class/bluetooth/hci*")) and have("bluetoothctl")
+
+
+def _bt_info(mac):
+    info = out("bluetoothctl", "info", mac, timeout=4)
+    def f(k):
+        m = re.search(r"^\s*%s: (.*)$" % k, info, re.M)
+        return m.group(1).strip() if m else ""
+    return {"mac": mac, "name": f("Name") or f("Alias") or mac, "icon": f("Icon") or "preferences-system-bluetooth",
+            "paired": f("Paired") == "yes", "connected": f("Connected") == "yes"}
+
+
+def get_bluetooth(arg):
+    if not _bt():
+        return {"adapter": False, "devices": [], "found": []}
+    powered = "Powered: yes" in out("bluetoothctl", "show", timeout=4)
+    devs = []
+    for line in out("bluetoothctl", "devices", "Paired", timeout=4).splitlines():
+        p = line.split(" ", 2)
+        if len(p) >= 2:
+            devs.append(_bt_info(p[1]))
+    found = []
+    if arg == "scan" and powered:
+        run("bluetoothctl", "--timeout", "8", "scan", "on", timeout=12)
+        paired = {d["mac"] for d in devs}
+        for line in out("bluetoothctl", "devices", timeout=4).splitlines():
+            p = line.split(" ", 2)
+            if len(p) == 3 and p[1] not in paired and not re.fullmatch(r"([0-9A-F]{2}-){5}[0-9A-F]{2}", p[2]):
+                found.append({"mac": p[1], "name": p[2]})
+    return {"adapter": True, "powered": powered, "devices": devs, "found": found}
+
+
+def set_bluetooth(key, args):
+    mac = args[0]
+    if not re.fullmatch(r"([0-9A-F]{2}:){5}[0-9A-F]{2}", mac):
+        return fail("bad address")
+    if key == "pair":
+        run("bluetoothctl", "trust", mac, timeout=5)
+        code, o, _ = run("bluetoothctl", "--timeout", "20", "pair", mac, timeout=25)
+        run("bluetoothctl", "--timeout", "10", "connect", mac, timeout=15)
+        return ok("Paired") if "successful" in o.lower() or code == 0 else fail("Pairing failed")
+    cmds = {"connect": ["connect"], "disconnect": ["disconnect"], "remove": ["remove"]}
+    if key not in cmds:
+        return fail("unknown")
+    code, o, _ = run("bluetoothctl", "--timeout", "10", *cmds[key], mac, timeout=15)
+    return ok() if code == 0 else fail(o.strip().splitlines()[-1] if o.strip() else "Failed")
+
+
+# ----------------------------------------------------------------- input
+KWIN_INPUT = "/org/kde/KWin/InputDevice"
+
+
+def _busctl_json(*args):
+    code, o, _ = run("busctl", "--user", "--json=short", *args)
+    try:
+        return json.loads(o) if code == 0 else None
+    except ValueError:
+        return None
+
+
+def _input_devices():
+    j = _busctl_json("get-property", "org.kde.KWin", KWIN_INPUT, "org.kde.KWin.InputDeviceManager", "devicesSysNames")
+    names = j["data"] if j else []
+    devs = []
+    for n in names:
+        a = _busctl_json("call", "org.kde.KWin", KWIN_INPUT + "/" + n, "org.freedesktop.DBus.Properties",
+                         "GetAll", "s", "org.kde.KWin.InputDevice")
+        if not a:
+            continue
+        props = {k: v.get("data") for k, v in a["data"][0].items()}
+        props["sysName"] = n
+        devs.append(props)
+    return devs
+
+
+def _input_group(d):
+    return ["Libinput", str(d.get("vendor", 0)), str(d.get("product", 0)), d.get("name", "")]
+
+
+INPUT_KEYS = {  # page key -> (D-Bus property, signature, kcminputrc key)
+    "speed": ("pointerAcceleration", "d", "PointerAcceleration"),
+    "flat": ("pointerAccelerationProfileFlat", "b", None),
+    "leftHanded": ("leftHanded", "b", "LeftHanded"),
+    "natural": ("naturalScroll", "b", "NaturalScroll"),
+    "scroll": ("scrollFactor", "d", "ScrollFactor"),
+    "tap": ("tapToClick", "b", "TapToClick"),
+    "dwt": ("disableWhileTyping", "b", "DisableWhileTyping"),
+    "middle": ("middleEmulation", "b", "MiddleButtonEmulation"),
+}
+
+
+def get_input(kind):
+    res = []
+    for d in _input_devices():
+        if not d.get("pointer"):
+            continue
+        if (kind == "touchpad") != bool(d.get("touchpad")):
+            continue
+        res.append({"sysName": d["sysName"], "name": d.get("name", ""),
+                    "speed": d.get("pointerAcceleration", 0), "flat": d.get("pointerAccelerationProfileFlat", False),
+                    "leftHanded": d.get("leftHanded", False), "natural": d.get("naturalScroll", False),
+                    "scroll": d.get("scrollFactor", 1), "tap": d.get("tapToClick", False),
+                    "dwt": d.get("disableWhileTyping", False), "middle": d.get("middleEmulation", False),
+                    "supportsTap": d.get("tapFingerCount", 0) > 0,
+                    "supportsDwt": d.get("supportsDisableWhileTyping", False)})
+    return {"devices": res,
+            "cursorSize": int(rc("kcminputrc", "Mouse", "cursorSize", "24") or 24)}
+
+
+def set_input(key, args):
+    if key == "cursorSize":
+        wc("kcminputrc", "Mouse", "cursorSize", int(args[0]))
+        notify_kglobal(5)
+        kwin_reconfigure()
+        return ok()
+    sysname, value = args[0], args[1]
+    if key not in INPUT_KEYS or not re.fullmatch(r"[A-Za-z0-9_-]+", sysname):
+        return fail("unknown")
+    prop, sig, cfgkey = INPUT_KEYS[key]
+    v = ("true" if b(value) else "false") if sig == "b" else str(float(value))
+    code, _, err = run("busctl", "--user", "set-property", "org.kde.KWin", KWIN_INPUT + "/" + sysname,
+                       "org.kde.KWin.InputDevice", prop, sig, v)
+    dev = next((d for d in _input_devices() if d["sysName"] == sysname), None)
+    if dev:   # keep it after the next sign-in too (same place the KDE settings module writes)
+        if key == "flat":
+            wc("kcminputrc", _input_group(dev), "PointerAccelerationProfile", 1 if b(value) else 2)
+        elif cfgkey:
+            wc("kcminputrc", _input_group(dev), cfgkey, v)
+    return ok() if code == 0 else fail(err.strip())
+
+
+# -------------------------------------------------------------- keyboard
+def _xkb_layouts():
+    lay, sect = [], None
+    try:
+        with open("/usr/share/X11/xkb/rules/evdev.lst") as f:
+            for line in f:
+                if line.startswith("!"):
+                    sect = line[1:].strip()
+                    continue
+                if sect == "layout" and line.strip():
+                    code, _, desc = line.strip().partition(" ")
+                    if code != "custom":
+                        lay.append({"code": code, "name": desc.strip()})
+    except OSError:
+        pass
+    return sorted(lay, key=lambda x: x["name"])
+
+
+def get_keyboard(_):
+    current = [l for l in rc("kxkbrc", "Layout", "LayoutList", "us").split(",") if l]
+    return {"layouts": current or ["us"], "available": _xkb_layouts(),
+            "delay": int(rc("kcminputrc", "Keyboard", "RepeatDelay", "600") or 600),
+            "rate": float(rc("kcminputrc", "Keyboard", "RepeatRate", "25") or 25),
+            "numlock": rc("kcminputrc", "Keyboard", "NumLock", "2")}
+
+
+def set_keyboard(key, args):
+    if key == "layouts":
+        codes = [c for c in args[0].split(",") if re.fullmatch(r"[a-z]{2,3}", c)]
+        if not codes:
+            return fail("Choose at least one layout")
+        wc("kxkbrc", "Layout", "Use", "true")
+        wc("kxkbrc", "Layout", "LayoutList", ",".join(codes))
+        wc("kxkbrc", "Layout", "VariantList", ",".join("" for _ in codes))
+        run("dbus-send", "--session", "--type=signal", "/Layouts", "org.kde.keyboard.reloadConfig")
+        return ok()
+    if key in ("delay", "rate"):
+        wc("kcminputrc", "Keyboard", "RepeatDelay" if key == "delay" else "RepeatRate", args[0])
+        wc("kcminputrc", "Keyboard", "KeyRepeat", "repeat")
+        kwin_reconfigure()
+        return ok()
+    if key == "numlock":
+        wc("kcminputrc", "Keyboard", "NumLock", args[0])   # 0 on, 1 off, 2 leave as is
+        return ok()
+    return fail("unknown")
+
+
+# -------------------------------------------------------------- printers
+def get_printers(_):
+    if not have("lpstat"):
+        return {"installed": False, "printers": [], "found": []}
+    default = out("lpstat", "-d").partition(":")[2].strip()
+    printers = []
+    for line in out("lpstat", "-p").splitlines():
+        m = re.match(r"printer (\S+) (.*)", line)
+        if m:
+            printers.append({"name": m.group(1), "state": "idle" if "idle" in m.group(2) else
+                             ("printing" if "printing" in m.group(2) else "stopped"), "default": m.group(1) == default})
+    names = {p["name"] for p in printers}
+    found = []
+    for line in out("lpstat", "-e", timeout=10).splitlines():
+        if line.strip() and line.strip() not in names:
+            found.append({"name": line.strip()})
+    return {"installed": True, "printers": printers, "found": found}
+
+
+def set_printers(key, args):
+    name = args[0]
+    if not re.fullmatch(r"[A-Za-z0-9_.@-]+", name):
+        return fail("bad name")
+    if key == "default":
+        return ok() if run("lpoptions", "-d", name)[0] == 0 else fail("Could not set default")
+    if key == "test":
+        code = run("lp", "-d", name, "/usr/share/cups/data/testprint")[0]
+        return ok("Test page sent") if code == 0 else fail("Could not print")
+    if key in ("add", "remove"):
+        code, _, err = run("pkexec", ROOT_HELPER, "printer-" + key, name, timeout=120)
+        return ok() if code == 0 else fail(err.strip() or "Cancelled")
+    return fail("unknown")
+
+
+# ----------------------------------------------------------------- phone
+def get_phone(_):
+    if not have("kdeconnect-cli"):
+        return {"installed": False, "devices": []}
+    devs = []
+    for line in out("kdeconnect-cli", "-l", timeout=10).splitlines():
+        m = re.match(r"- (.*): (\S+) \((.*)\)", line)
+        if m:
+            st = m.group(3)
+            devs.append({"name": m.group(1), "id": m.group(2), "paired": "paired" in st and "unpaired" not in st,
+                         "reachable": "reachable" in st and "unreachable" not in st})
+    return {"installed": True, "devices": devs, "name": out("kdeconnect-cli", "--my-id", timeout=5)}
+
+
+def set_phone(key, args):
+    dev = args[0]
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", dev):
+        return fail("bad device")
+    flag = {"pair": "--pair", "unpair": "--unpair", "ring": "--ring", "ping": "--ping"}.get(key)
+    if not flag:
+        return fail("unknown")
+    return ok() if run("kdeconnect-cli", "-d", dev, flag, timeout=15)[0] == 0 else fail("The phone did not answer")
+
+
+# --------------------------------------------------------------- network
+def _nm_fields(text):
+    d = {}
+    for line in text.splitlines():
+        k, _, v = line.partition(":")
+        d.setdefault(k, v)
+    return d
+
+
+def get_network(uuid):
+    conns = []
+    for line in out("nmcli", "-t", "-f", "NAME,UUID,TYPE,DEVICE,ACTIVE", "con", "show").splitlines():
+        p = re.split(r"(?<!\\):", line)
+        if len(p) >= 5 and p[2] != "loopback":
+            conns.append({"name": p[0].replace("\\:", ":"), "uuid": p[1], "type": p[2], "device": p[3], "active": p[4] == "yes"})
+    res = {"connections": conns}
+    if uuid:
+        f = _nm_fields(out("nmcli", "-t", "-f",
+                           "connection.id,connection.autoconnect,connection.metered,ipv4.method,ipv4.addresses,"
+                           "ipv4.gateway,ipv4.dns,ipv4.ignore-auto-dns,connection.interface-name", "con", "show", uuid))
+        dev = next((c["device"] for c in conns if c["uuid"] == uuid), "")
+        live = _nm_fields(out("nmcli", "-t", "-f", "IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,GENERAL.HWADDR", "dev", "show", dev)) if dev else {}
+        live_all = out("nmcli", "-t", "-f", "IP4.DNS", "dev", "show", dev) if dev else ""
+        res["detail"] = {
+            "uuid": uuid, "name": f.get("connection.id", ""), "autoconnect": f.get("connection.autoconnect") == "yes",
+            "metered": f.get("connection.metered", "unknown"), "method": f.get("ipv4.method", "auto"),
+            "address": f.get("ipv4.addresses", ""), "gateway": f.get("ipv4.gateway", ""),
+            "dns": f.get("ipv4.dns", ""), "ignoreAutoDns": f.get("ipv4.ignore-auto-dns") == "yes",
+            "liveAddress": next((v for k, v in live.items() if k.startswith("IP4.ADDRESS")), ""),
+            "liveGateway": live.get("IP4.GATEWAY", ""),
+            "liveDns": ", ".join(l.partition(":")[2] for l in live_all.splitlines() if l.startswith("IP4.DNS")),
+            "mac": live.get("GENERAL.HWADDR", "").replace("\\", ""),
+        }
+    return res
+
+
+def set_network(key, args):
+    uuid = args[0]
+    if not re.fullmatch(r"[0-9a-f-]{36}", uuid):
+        return fail("bad connection")
+    if key == "autoconnect":
+        cmd = ["nmcli", "con", "mod", uuid, "connection.autoconnect", "yes" if b(args[1]) else "no"]
+    elif key == "metered":
+        cmd = ["nmcli", "con", "mod", uuid, "connection.metered", args[1] if args[1] in ("yes", "no", "unknown") else "unknown"]
+    elif key == "ip":
+        if args[1] == "auto":
+            cmd = ["nmcli", "con", "mod", uuid, "ipv4.method", "auto", "ipv4.addresses", "", "ipv4.gateway", ""]
+        else:
+            addr, gw = args[2], args[3]
+            if not re.fullmatch(r"\d+\.\d+\.\d+\.\d+/\d+", addr) or not re.fullmatch(r"\d+\.\d+\.\d+\.\d+", gw):
+                return fail("Use an address like 192.168.1.20/24 and a gateway like 192.168.1.1")
+            cmd = ["nmcli", "con", "mod", uuid, "ipv4.method", "manual", "ipv4.addresses", addr, "ipv4.gateway", gw]
+    elif key == "dns":
+        servers = args[1].replace(",", " ").split()
+        if any(not re.fullmatch(r"[0-9a-fA-F.:]+", s) for s in servers):
+            return fail("Enter DNS servers like 1.1.1.1 8.8.8.8")
+        cmd = ["nmcli", "con", "mod", uuid, "ipv4.dns", " ".join(servers), "ipv4.ignore-auto-dns", "yes" if servers else "no"]
+    elif key == "forget":
+        cmd = ["nmcli", "con", "delete", uuid]
+    elif key in ("up", "down"):
+        cmd = ["nmcli", "con", key, uuid]
+    else:
+        return fail("unknown")
+    code, _, err = run(*cmd, timeout=60)
+    if code == 0 and key in ("ip", "dns"):
+        run("nmcli", "con", "up", uuid, timeout=60)        # apply now
+    return ok() if code == 0 else fail(err.strip().splitlines()[-1] if err.strip() else "Failed")
+
+
+def get_vpn(_):
+    vpns = []
+    for line in out("nmcli", "-t", "-f", "NAME,UUID,TYPE,ACTIVE", "con", "show").splitlines():
+        p = re.split(r"(?<!\\):", line)
+        if len(p) >= 4 and (p[2] == "vpn" or p[2] == "wireguard"):
+            vpns.append({"name": p[0], "uuid": p[1], "type": p[2], "active": p[3] == "yes"})
+    return {"vpns": vpns, "openvpn": os.path.exists("/usr/lib/NetworkManager/VPN/nm-openvpn-service.name")}
+
+
+def set_vpn(key, args):
+    if key == "import":
+        path = args[0]
+        if not os.path.isfile(path):
+            return fail("File not found")
+        typ = "wireguard" if path.endswith(".conf") else "openvpn"
+        code, _, err = run("nmcli", "connection", "import", "type", typ, "file", path, timeout=60)
+        return ok("Added") if code == 0 else fail(err.strip() or "Could not import")
+    return set_network(key, args)
+
+
+def get_proxy(_):
+    def p(k):
+        return rc("kioslaverc", "Proxy Settings", k, "")
+    return {"type": p("ProxyType") or "0", "http": p("httpProxy"), "https": p("httpsProxy"),
+            "noProxy": p("NoProxyFor"), "pac": p("Proxy Config Script")}
+
+
+def set_proxy(key, args):
+    if key == "type":
+        wc("kioslaverc", "Proxy Settings", "ProxyType", args[0] if args[0] in ("0", "1", "2", "4") else "0")
+    elif key == "manual":
+        host = args[0].strip()
+        if host and not re.fullmatch(r"[A-Za-z0-9.:/_-]+ \d+|[A-Za-z0-9.:/_-]+", host):
+            return fail("Use host and port, like proxy.example.com 8080")
+        wc("kioslaverc", "Proxy Settings", "httpProxy", host)
+        wc("kioslaverc", "Proxy Settings", "httpsProxy", host)
+        wc("kioslaverc", "Proxy Settings", "NoProxyFor", args[1] if len(args) > 1 else "")
+        wc("kioslaverc", "Proxy Settings", "ProxyType", "1")
+    elif key == "pac":
+        wc("kioslaverc", "Proxy Settings", "Proxy Config Script", args[0])
+        wc("kioslaverc", "Proxy Settings", "ProxyType", "2")
+    else:
+        return fail("unknown")
+    run("dbus-send", "--session", "--type=signal", "/KIO/Scheduler", "org.kde.KIO.Scheduler.reparseSlaveConfiguration", "string:")
+    return ok()
+
+
+# --------------------------------------------------------- personalisation
+def _font(spec, default_family, default_size):
+    p = (spec or "").split(",")
+    fam = p[0] if p and p[0] else default_family
+    try:
+        size = float(p[1])
+    except (IndexError, ValueError):
+        size = default_size
+    return fam, size
+
+
+def get_fonts(_):
+    fams = sorted({l.split(",")[0].strip() for l in out("fc-list", ":", "family").splitlines() if l.strip()})
+    mono = sorted({l.split(",")[0].strip() for l in out("fc-list", ":spacing=mono", "family").splitlines() if l.strip()})
+    uf, us = _font(rc("kdeglobals", "General", "font", ""), "Inter", 10)
+    mf, ms = _font(rc("kdeglobals", "General", "fixed", ""), "JetBrainsMono Nerd Font", 10)
+    return {"families": fams, "monoFamilies": mono, "ui": uf, "uiSize": us, "mono": mf, "monoSize": ms}
+
+
+def _fontspec(fam, size, weight=400):
+    return "%s,%g,-1,5,%d,0,0,0,0,0,0,0,0,0,0,1" % (fam, float(size), weight)
+
+
+def set_fonts(key, args):
+    fam, size = args[0], float(args[1])
+    if not (6 <= size <= 32) or "," in fam:
+        return fail("bad font")
+    if key == "ui":
+        for k in ("font", "menuFont", "toolBarFont"):
+            wc("kdeglobals", "General", k, _fontspec(fam, size))
+        wc("kdeglobals", "General", "smallestReadableFont", _fontspec(fam, max(6, size - 2)))
+        wc("kdeglobals", "WM", "activeFont", _fontspec(fam, size, 600))
+    elif key == "mono":
+        wc("kdeglobals", "General", "fixed", _fontspec(fam, size))
+    else:
+        return fail("unknown")
+    notify_kglobal(1)
+    return ok()
+
+
+def get_icons(_):
+    themes = []
+    for idx in sorted(glob.glob("/usr/share/icons/*/index.theme") + glob.glob(os.path.join(HOME, ".local/share/icons/*/index.theme"))):
+        cp = configparser.ConfigParser(interpolation=None, strict=False)
+        try:
+            cp.read(idx, encoding="utf-8")
+            t = cp["Icon Theme"]
+        except Exception:
+            continue
+        if not t.get("Directories") or b(t.get("Hidden", "false")):
+            continue        # cursor-only themes
+        d = os.path.basename(os.path.dirname(idx))
+        if d in ("hicolor", "default"):
+            continue
+        themes.append({"id": d, "name": t.get("Name", d)})
+    return {"themes": themes, "current": rc("kdeglobals", "Icons", "Theme", "TwilightOS")}
+
+
+def set_icons(key, args):
+    name = args[0]
+    if key != "theme" or not re.fullmatch(r"[A-Za-z0-9_.+-]+", name):
+        return fail("unknown")
+    tool = "/usr/lib/plasma-changeicons"
+    if os.path.exists(tool):
+        code = run(tool, name)[0]
+    else:
+        wc("kdeglobals", "Icons", "Theme", name)
+        notify_kglobal(4)
+        code = 0
+    return ok() if code == 0 else fail("Could not change icons")
+
+
+EFFECTS = {"blur": "blurEnabled", "wobbly": "wobblywindowsEnabled", "magiclamp": "magiclampEnabled",
+           "translucency": "translucencyEnabled", "dim": "dimscreenEnabled", "shake": "shakecursorEnabled"}
+
+
+def get_effects(_):
+    defaults = {"blur": "false", "wobbly": "false", "magiclamp": "false", "translucency": "false", "dim": "true", "shake": "true"}
+    r = {k: b(rc("kwinrc", "Plugins", v, defaults[k])) for k, v in EFFECTS.items()}
+    r["animation"] = float(rc("kdeglobals", "KDE", "AnimationDurationFactor", "1") or 1)
+    return r
+
+
+def set_effects(key, args):
+    if key == "animation":
+        wc("kdeglobals", "KDE", "AnimationDurationFactor", float(args[0]))
+        notify_kglobal(3)
+    elif key in EFFECTS:
+        wc("kwinrc", "Plugins", EFFECTS[key], "true" if b(args[0]) else "false")
+    else:
+        return fail("unknown")
+    kwin_reconfigure()
+    return ok()
+
+
+def get_windows(_):
+    left = rc("kwinrc", "org.kde.kdecoration2", "ButtonsOnLeft", "")
+    return {"focus": rc("kwinrc", "Windows", "FocusPolicy", "ClickToFocus"),
+            "dragMax": b(rc("kwinrc", "Windows", "ElectricBorderMaximize", "true")),
+            "snap": b(rc("kwinrc", "Windows", "ElectricBorderTiling", "true")),
+            "doubleClick": rc("kwinrc", "Windows", "TitlebarDoubleClickCommand", "Maximize"),
+            "buttonsLeft": "X" in left,
+            "borderless": b(rc("kwinrc", "Windows", "BorderlessMaximizedWindows", "false"))}
+
+
+def set_windows(key, args):
+    v = args[0]
+    if key == "focus" and v in ("ClickToFocus", "FocusFollowsMouse", "FocusUnderMouse"):
+        wc("kwinrc", "Windows", "FocusPolicy", v)
+    elif key == "dragMax":
+        wc("kwinrc", "Windows", "ElectricBorderMaximize", "true" if b(v) else "false")
+    elif key == "snap":
+        wc("kwinrc", "Windows", "ElectricBorderTiling", "true" if b(v) else "false")
+    elif key == "doubleClick" and v in ("Maximize", "Minimize", "Shade", "Close", "Nothing"):
+        wc("kwinrc", "Windows", "TitlebarDoubleClickCommand", v)
+    elif key == "buttonsLeft":
+        wc("kwinrc", "org.kde.kdecoration2", "ButtonsOnLeft", "XIA" if b(v) else "")
+        wc("kwinrc", "org.kde.kdecoration2", "ButtonsOnRight", "" if b(v) else "IAX")
+    elif key == "borderless":
+        wc("kwinrc", "Windows", "BorderlessMaximizedWindows", "true" if b(v) else "false")
+    else:
+        return fail("unknown")
+    kwin_reconfigure()
+    return ok()
+
+
+RUNNERS = [("krunner_services", "Apps", "true"), ("calculator", "Calculator", "true"),
+           ("unitconverter", "Unit converter", "true"), ("krunner_recentdocuments", "Recent files", "true"),
+           ("locations", "Folders and web addresses", "true"), ("krunner_webshortcuts", "Web search shortcuts", "true"),
+           ("krunner_shell", "Run commands", "true"), ("krunner_sessions", "Sign out, restart, shut down", "true"),
+           ("windows", "Open windows", "true"), ("krunner_dictionary", "Dictionary", "true"),
+           ("baloosearch", "File contents (needs indexing)", "false")]
+
+
+def get_search(_):
+    return {"typeToSearch": b(rc("krunnerrc", "General", "ActivateWhenTypingOnDesktop", "true")),
+            "runners": [{"id": i, "name": n, "on": b(rc("krunnerrc", "Plugins", i + "Enabled", d))} for i, n, d in RUNNERS]}
+
+
+def set_search(key, args):
+    if key == "typeToSearch":
+        wc("krunnerrc", "General", "ActivateWhenTypingOnDesktop", "true" if b(args[0]) else "false")
+    elif key == "runner" and any(args[0] == r[0] for r in RUNNERS):
+        wc("krunnerrc", "Plugins", args[0] + "Enabled", "true" if b(args[1]) else "false")
+    else:
+        return fail("unknown")
+    return ok()
+
+
+CORNERS = {"TopLeft": 7, "TopRight": 1, "BottomRight": 3, "BottomLeft": 5}
+
+
+def get_corners(_):
+    ov = [x.strip() for x in rc("kwinrc", "Effect-overview", "BorderActivate", "7").split(",") if x.strip()]
+    res = {}
+    for name, num in CORNERS.items():
+        act = rc("kwinrc", "ElectricBorders", name, "None")
+        res[name] = "overview" if str(num) in ov else {"ShowDesktop": "desktop", "LockScreen": "lock"}.get(act, "none")
+    return {"corners": res}
+
+
+def set_corners(key, args):
+    corner, action = args[0], args[1]
+    if key != "corner" or corner not in CORNERS or action not in ("none", "overview", "desktop", "lock"):
+        return fail("unknown")
+    ov = [x.strip() for x in rc("kwinrc", "Effect-overview", "BorderActivate", "7").split(",") if x.strip()]
+    ov = [x for x in ov if x != str(CORNERS[corner])]
+    if action == "overview":
+        ov.append(str(CORNERS[corner]))
+    wc("kwinrc", "Effect-overview", "BorderActivate", ",".join(ov) if ov else "9")   # 9 = no corner
+    wc("kwinrc", "ElectricBorders", corner, {"desktop": "ShowDesktop", "lock": "LockScreen"}.get(action, "None"))
+    kwin_reconfigure()
+    return ok()
+
+
+# ------------------------------------------------------------------ apps
+DEFAULT_KINDS = {
+    "browser":  {"title": "Web browser",  "mimes": ["x-scheme-handler/http", "x-scheme-handler/https", "text/html"]},
+    "mail":     {"title": "Email",        "mimes": ["x-scheme-handler/mailto"]},
+    "files":    {"title": "File manager", "mimes": ["inode/directory"]},
+    "images":   {"title": "Photos",       "mimes": ["image/jpeg", "image/png", "image/webp", "image/gif"]},
+    "pdf":      {"title": "PDF documents","mimes": ["application/pdf"]},
+    "music":    {"title": "Music",        "mimes": ["audio/mpeg", "audio/flac", "audio/ogg", "audio/x-wav"]},
+    "video":    {"title": "Video",        "mimes": ["video/mp4", "video/x-matroska", "video/webm"]},
+    "text":     {"title": "Text files",   "mimes": ["text/plain"]},
+    "archives": {"title": "Archives",     "mimes": ["application/zip", "application/x-7z-compressed", "application/x-tar"]},
+    "office":   {"title": "Documents",    "mimes": ["application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                                    "application/vnd.oasis.opendocument.text"]},
+}
+
+
+def get_defaults(_):
+    apps = desktop_entries()
+    kinds = []
+    for kid, k in DEFAULT_KINDS.items():
+        cands = [{"id": i, "name": a["name"], "icon": a["icon"]} for i, a in apps.items()
+                 if not a["nodisplay"] and any(m in a["mime"] for m in k["mimes"])]
+        cur = out("xdg-mime", "query", "default", k["mimes"][0])
+        kinds.append({"id": kid, "title": k["title"], "current": cur, "candidates": sorted(cands, key=lambda c: c["name"])})
+    terms = [{"id": i, "name": a["name"], "icon": a["icon"]} for i, a in apps.items() if "TerminalEmulator" in a["cats"] and not a["nodisplay"]]
+    kinds.append({"id": "terminal", "title": "Terminal", "current": rc("kdeglobals", "General", "TerminalService", "org.kde.konsole.desktop"),
+                  "candidates": terms})
+    return {"kinds": kinds}
+
+
+def set_defaults(key, args):
+    app_id = args[0]
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+\.desktop", app_id):
+        return fail("bad app")
+    if key == "terminal":
+        apps = desktop_entries()
+        exe = shlex.split(apps.get(app_id, {}).get("exec", "konsole"))[0]
+        wc("kdeglobals", "General", "TerminalApplication", exe)
+        wc("kdeglobals", "General", "TerminalService", app_id)
+        return ok()
+    if key not in DEFAULT_KINDS:
+        return fail("unknown")
+    code = run("xdg-mime", "default", app_id, *DEFAULT_KINDS[key]["mimes"])[0]
+    if key == "browser":
+        run("xdg-settings", "set", "default-web-browser", app_id)
+        wc("kdeglobals", "General", "BrowserApplication", app_id)
+    return ok() if code == 0 else fail("Could not set the default")
+
+
+def _autostart_entries():
+    res = {}
+    for d, system in (("/etc/xdg/autostart", True), (os.path.join(CFG, "autostart"), False)):
+        for f in glob.glob(os.path.join(d, "*.desktop")):
+            cp = configparser.ConfigParser(interpolation=None, strict=False)
+            cp.optionxform = str
+            try:
+                cp.read(f, encoding="utf-8")
+                e = cp["Desktop Entry"]
+            except Exception:
+                continue
+            fid = os.path.basename(f)
+            prev = res.get(fid, {})
+            if not system and not prev and b(e.get("Hidden", "false")):
+                continue            # a switched-off system entry with no system file (TwilightOS trims these)
+            enabled = not b(e.get("Hidden", "false")) and e.get("X-GNOME-Autostart-enabled", "true") != "false"
+            only = e.get("OnlyShowIn", "")
+            if only and "KDE" not in only:
+                continue
+            if (b(e.get("NoDisplay", "false")) and system and "X-KDE-autostart-phase" in e)                     or fid in ("org.kde.plasma-fallback-session-restore.desktop", "twilightos-session-trim.desktop"):
+                continue            # Plasma's and TwilightOS's own internals
+            res[fid] = {"id": fid, "name": e.get("Name", prev.get("name", fid)), "icon": e.get("Icon", prev.get("icon", "system-run")),
+                        "enabled": enabled, "system": system or prev.get("system", False)}
+    return res
+
+
+def get_startup(_):
+    apps = [a for a in desktop_entries().items() if not a[1]["nodisplay"]]
+    return {"entries": sorted(_autostart_entries().values(), key=lambda e: e["name"].lower()),
+            "apps": sorted(({"id": i, "name": a["name"], "icon": a["icon"]} for i, a in apps), key=lambda a: a["name"].lower())}
+
+
+def set_startup(key, args):
+    fid = os.path.basename(args[0])
+    if not fid.endswith(".desktop"):
+        return fail("bad entry")
+    user_dir = os.path.join(CFG, "autostart")
+    os.makedirs(user_dir, exist_ok=True)
+    dst = os.path.join(user_dir, fid)
+    if key == "toggle":
+        on = b(args[1])
+        src = dst if os.path.exists(dst) else os.path.join("/etc/xdg/autostart", fid)
+        try:
+            with open(src) as f:
+                lines = [l for l in f.read().splitlines() if not l.startswith(("Hidden=", "X-GNOME-Autostart-enabled="))]
+        except OSError:
+            return fail("not found")
+        i = next((n for n, l in enumerate(lines) if l.strip() == "[Desktop Entry]"), 0)
+        lines.insert(i + 1, "Hidden=%s" % ("false" if on else "true"))
+        with open(dst, "w") as f:
+            f.write("\n".join(lines) + "\n")
+        return ok()
+    if key == "add":
+        for d in ("/usr/share/applications", os.path.join(HOME, ".local/share/applications")):
+            if os.path.exists(os.path.join(d, fid)):
+                shutil.copy(os.path.join(d, fid), dst)
+                return ok("Added")
+        return fail("not found")
+    if key == "remove":
+        if os.path.exists(os.path.join("/etc/xdg/autostart", fid)):
+            return set_startup("toggle", [fid, "off"])
+        try:
+            os.remove(dst)
+        except OSError:
+            pass
+        return ok()
+    return fail("unknown")
+
+
+# --------------------------------------------------------------- accounts
+ACC = "org.freedesktop.Accounts"
+
+
+def _busctl_sys(*args, json_out=True):
+    a = ["busctl", "--system"] + (["--json=short"] if json_out else []) + list(args)
+    code, o, err = run(*a, timeout=120)
+    if not json_out:
+        return code, o, err
+    try:
+        return code, (json.loads(o) if o.strip() else None), err
+    except ValueError:
+        return code, None, err
+
+
+def _user_props(path):
+    code, j, _ = _busctl_sys("call", ACC, path, "org.freedesktop.DBus.Properties", "GetAll", "s", "org.freedesktop.Accounts.User")
+    if not j:
+        return None
+    p = {k: v["data"] for k, v in j["data"][0].items()}
+    return {"path": path, "user": p.get("UserName"), "name": p.get("RealName") or p.get("UserName"), "uid": p.get("Uid"),
+            "admin": p.get("AccountType") == 1, "icon": p.get("IconFile", ""), "autologin": p.get("AutomaticLogin", False),
+            "system": p.get("SystemAccount", False)}
+
+
+def _my_path():
+    code, j, _ = _busctl_sys("call", ACC, "/org/freedesktop/Accounts", ACC, "FindUserByName", "s", os.environ.get("USER", ""))
+    return j["data"][0] if j else ""
+
+
+def get_accounts(_):
+    me = _user_props(_my_path()) or {}
+    code, j, _ = _busctl_sys("call", ACC, "/org/freedesktop/Accounts", ACC, "ListCachedUsers")
+    others = []
+    for path in (j["data"][0] if j else []):
+        u = _user_props(path)
+        if u and not u["system"] and u["user"] != me.get("user"):
+            others.append(u)
+    autologin = ""
+    for f in sorted(glob.glob("/etc/sddm.conf.d/*.conf")):
+        try:
+            cp = configparser.ConfigParser(interpolation=None, strict=False)
+            cp.read(f)
+            if cp.has_option("Autologin", "User"):
+                autologin = cp.get("Autologin", "User")
+        except Exception:
+            pass
+    return {"me": me, "others": others, "autologin": autologin,
+            "lock": {"autolock": b(rc("kscreenlockerrc", "Daemon", "Autolock", "true")),
+                     "timeout": int(rc("kscreenlockerrc", "Daemon", "Timeout", "5") or 5),
+                     "onResume": b(rc("kscreenlockerrc", "Daemon", "LockOnResume", "true")),
+                     "grace": int(rc("kscreenlockerrc", "Daemon", "LockGrace", "5") or 5)}}
+
+
+def _hash(pw):
+    code, o, _ = run("openssl", "passwd", "-6", "-stdin", inp=pw + "\n")
+    return o.strip() if code == 0 else ""
+
+
+def set_accounts(key, args):
+    if key == "realname":
+        code, _, err = _busctl_sys("call", ACC, _my_path(), ACC + ".User", "SetRealName", "s", args[0].strip()[:64], json_out=False)
+        return ok() if code == 0 else fail(err.strip() or "Cancelled")
+    if key == "picture":
+        src = args[0]
+        if not os.path.isfile(src):
+            return fail("Picture not found")
+        code, _, err = _busctl_sys("call", ACC, _my_path(), ACC + ".User", "SetIconFile", "s", src, json_out=False)
+        return ok() if code == 0 else fail(err.strip() or "Cancelled")
+    if key == "password":
+        pw = read_secret(args[0])
+        if len(pw) < 4:
+            return fail("Use at least 4 characters")
+        h = _hash(pw)
+        code, _, err = _busctl_sys("call", ACC, _my_path(), ACC + ".User", "SetPassword", "ss", h, "", json_out=False)
+        return ok("Password changed") if code == 0 else fail(err.strip() or "Cancelled")
+    if key == "add":
+        user, real, admin, pwfile = args[0], args[1], b(args[2]), args[3]
+        pw = read_secret(pwfile)
+        if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,30}", user):
+            return fail("User names use lowercase letters, numbers, - and _")
+        if len(pw) < 4:
+            return fail("Use at least 4 characters for the password")
+        code, j, err = _busctl_sys("call", ACC, "/org/freedesktop/Accounts", ACC, "CreateUser", "ssi", user, real, 1 if admin else 0)
+        if code != 0 or not j:
+            return fail(err.strip() or "Cancelled")
+        path = j["data"][0]
+        _busctl_sys("call", ACC, path, ACC + ".User", "SetPassword", "ss", _hash(pw), "", json_out=False)
+        return ok("Added " + user)
+    if key == "remove":
+        uid = int(args[0])
+        code, _, err = _busctl_sys("call", ACC, "/org/freedesktop/Accounts", ACC, "DeleteUser", "xb", str(uid), "true", json_out=False)
+        return ok() if code == 0 else fail(err.strip() or "Cancelled")
+    if key == "admin":
+        path, on = args[0], b(args[1])
+        if not path.startswith("/org/freedesktop/Accounts/User"):
+            return fail("bad user")
+        code, _, err = _busctl_sys("call", ACC, path, ACC + ".User", "SetAccountType", "i", "1" if on else "0", json_out=False)
+        return ok() if code == 0 else fail(err.strip() or "Cancelled")
+    if key == "autologin":
+        code, _, err = run("pkexec", ROOT_HELPER, "autologin", args[0], timeout=120)
+        return ok() if code == 0 else fail(err.strip() or "Cancelled")
+    if key in ("autolock", "timeout", "onResume", "grace"):
+        k = {"autolock": "Autolock", "timeout": "Timeout", "onResume": "LockOnResume", "grace": "LockGrace"}[key]
+        v = args[0]
+        if key in ("autolock", "onResume"):
+            v = "true" if b(v) else "false"
+        wc("kscreenlockerrc", "Daemon", k, v)
+        return ok()
+    return fail("unknown")
+
+
+# ---------------------------------------------------------------- privacy
+def get_firewall(_):
+    installed = os.path.exists("/usr/bin/ufw")
+    enabled = False
+    try:
+        with open("/etc/ufw/ufw.conf") as f:
+            enabled = "ENABLED=yes" in f.read()
+    except OSError:
+        pass
+    return {"installed": installed, "enabled": enabled}
+
+
+def set_firewall(key, args):
+    if key != "enabled":
+        return fail("unknown")
+    code, _, err = run("pkexec", ROOT_HELPER, "firewall", "on" if b(args[0]) else "off", timeout=120)
+    return ok() if code == 0 else fail(err.strip() or "Cancelled")
+
+
+def get_wallet(_):
+    return {"enabled": b(rc("kwalletrc", "Wallet", "Enabled", "true")),
+            "closeIdle": b(rc("kwalletrc", "Wallet", "Close When Idle", "false")),
+            "idleMinutes": int(rc("kwalletrc", "Wallet", "Idle Timeout", "10") or 10)}
+
+
+def set_wallet(key, args):
+    k = {"enabled": "Enabled", "closeIdle": "Close When Idle"}.get(key)
+    if not k:
+        return fail("unknown")
+    wc("kwalletrc", "Wallet", k, "true" if b(args[0]) else "false")
+    return ok()
+
+
+FLATPAK_PERMS = {"network": ("shared", "network", "--share=network", "--unshare=network"),
+                 "home": ("filesystems", "home", "--filesystem=home", "--nofilesystem=home"),
+                 "devices": ("devices", "all", "--device=all", "--nodevice=all"),
+                 "sound": ("sockets", "pulseaudio", "--socket=pulseaudio", "--nosocket=pulseaudio")}
+
+
+def get_permissions(app):
+    if not have("flatpak"):
+        return {"installed": False, "apps": []}
+    apps = []
+    for line in out("flatpak", "list", "--app", "--columns=application,name").splitlines():
+        p = line.split("\t")
+        if len(p) >= 2:
+            apps.append({"id": p[0], "name": p[1]})
+    res = {"installed": True, "apps": apps}
+    if app and re.fullmatch(r"[A-Za-z0-9_.-]+", app):
+        perms = out("flatpak", "info", "--show-permissions", app)
+        cp = configparser.ConfigParser(interpolation=None, strict=False, delimiters=("=",))
+        try:
+            cp.read_string(perms)
+        except Exception:
+            pass
+        r = {}
+        for k, (sect, val, _, _) in FLATPAK_PERMS.items():
+            items = cp.get("Context", sect, fallback="").split(";")
+            r[k] = val in items or (k == "home" and ("host" in items or "home" in items))
+        res["perms"] = r
+    return res
+
+
+def set_permissions(key, args):
+    app, on = args[0], b(args[1])
+    if key not in FLATPAK_PERMS or not re.fullmatch(r"[A-Za-z0-9_.-]+", app):
+        return fail("unknown")
+    flag = FLATPAK_PERMS[key][2 if on else 3]
+    return ok() if run("flatpak", "override", "--user", flag, app)[0] == 0 else fail("Could not change permission")
+
+
+# ------------------------------------------------------------ time & lang
+def _twrc(key, default):
+    return rc("twilightosrc", "Clock", key, default)
+
+
+def get_datetime(_):
+    def t(p):
+        return out("timedatectl", "show", "-p", p, "--value")
+    return {"tz": t("Timezone"), "ntp": t("NTP") == "yes", "now": out("date", "+%Y-%m-%d %H:%M"),
+            "zones": out("timedatectl", "list-timezones").splitlines(),
+            "clock24": b(_twrc("Use24Hour", "true")), "seconds": b(_twrc("ShowSeconds", "false"))}
+
+
+def set_datetime(key, args):
+    if key == "ntp":
+        code, _, err = run("timedatectl", "set-ntp", "true" if b(args[0]) else "false", timeout=120)
+    elif key == "tz":
+        code, _, err = run("timedatectl", "set-timezone", args[0], timeout=120)
+    elif key == "time":
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", args[0]):
+            return fail("Use YYYY-MM-DD HH:MM")
+        code, _, err = run("timedatectl", "set-time", args[0] + ":00", timeout=120)
+    elif key in ("clock24", "seconds"):
+        wc("twilightosrc", "Clock", "Use24Hour" if key == "clock24" else "ShowSeconds", "true" if b(args[0]) else "false")
+        return ok()
+    else:
+        return fail("unknown")
+    return ok() if code == 0 else fail(err.strip() or "Cancelled")
+
+
+LANG_NAMES = {"en_US": "English (United States)", "en_GB": "English (United Kingdom)", "en_IN": "English (India)",
+              "hi_IN": "हिन्दी (भारत)", "de_DE": "Deutsch (Deutschland)", "fr_FR": "Français (France)",
+              "es_ES": "Español (España)", "pt_BR": "Português (Brasil)", "it_IT": "Italiano (Italia)",
+              "ja_JP": "日本語 (日本)", "zh_CN": "中文 (中国)", "ru_RU": "Русский (Россия)", "ko_KR": "한국어 (대한민국)",
+              "nl_NL": "Nederlands", "pl_PL": "Polski", "tr_TR": "Türkçe", "ar_SA": "العربية", "bn_IN": "বাংলা (ভারত)",
+              "ta_IN": "தமிழ் (இந்தியா)", "te_IN": "తెలుగు (భారతదేశం)", "mr_IN": "मराठी (भारत)", "kn_IN": "ಕನ್ನಡ (ಭಾರತ)"}
+
+
+def get_language(_):
+    have_loc = {l.split(".")[0] for l in out("locale", "-a").splitlines() if "_" in l}
+    langs = [{"code": c, "name": LANG_NAMES.get(c, c)} for c in sorted(set(LANG_NAMES) | have_loc)]
+    return {"language": rc("plasma-localerc", "Translations", "LANGUAGE", "en_US").split(":")[0],
+            "formats": rc("plasma-localerc", "Formats", "LANG", os.environ.get("LANG", "en_US.UTF-8")).split(".")[0],
+            "options": langs, "generated": sorted(have_loc)}
+
+
+def set_language(key, args):
+    code = args[0]
+    if not re.fullmatch(r"[a-z]{2,3}_[A-Z]{2}", code):
+        return fail("bad language")
+    if key == "language":
+        wc("plasma-localerc", "Translations", "LANGUAGE", code)
+    elif key == "formats":
+        wc("plasma-localerc", "Formats", "LANG", code + ".UTF-8")
+    else:
+        return fail("unknown")
+    return ok("Sign out and back in to see the change")
+
+
+def get_access(_):
+    return {"zoom": b(rc("kwinrc", "Plugins", "zoomEnabled", "true")),
+            "sticky": b(rc("kaccessrc", "Keyboard", "StickyKeys", "false")),
+            "slow": b(rc("kaccessrc", "Keyboard", "SlowKeys", "false")),
+            "bounce": b(rc("kaccessrc", "Keyboard", "BounceKeys", "false")),
+            "reduceMotion": float(rc("kdeglobals", "KDE", "AnimationDurationFactor", "1") or 1) == 0,
+            "cursorSize": int(rc("kcminputrc", "Mouse", "cursorSize", "24") or 24),
+            "orca": have("orca"), "screenReader": b(rc("kaccessrc", "ScreenReader", "Enabled", "false"))}
+
+
+def set_access(key, args):
+    on = b(args[0])
+    if key == "zoom":
+        wc("kwinrc", "Plugins", "zoomEnabled", "true" if on else "false")
+        kwin_reconfigure()
+    elif key in ("sticky", "slow", "bounce"):
+        wc("kaccessrc", "Keyboard", {"sticky": "StickyKeys", "slow": "SlowKeys", "bounce": "BounceKeys"}[key], "true" if on else "false")
+        kwin_reconfigure()
+    elif key == "reduceMotion":
+        wc("kdeglobals", "KDE", "AnimationDurationFactor", 0 if on else 1)
+        notify_kglobal(3)
+        kwin_reconfigure()
+    elif key == "screenReader":
+        wc("kaccessrc", "ScreenReader", "Enabled", "true" if on else "false")
+        if have("orca"):
+            if on:
+                subprocess.Popen(["setsid", "-f", "orca"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            else:
+                run("pkill", "-x", "orca")
+    elif key == "cursorSize":
+        return set_input("cursorSize", args)
+    else:
+        return fail("unknown")
+    return ok()
+
+
+# ------------------------------------------------------------------ wi-fi
+def set_wifi(key, args):
+    if key != "connect":
+        return fail("unknown")
+    ssid = args[0]
+    pw = read_secret(args[1]) if len(args) > 1 and args[1] else ""
+    cmd = ["nmcli"] + (["--ask"] if pw else []) + ["dev", "wifi", "connect", ssid]
+    code, o, err = run(*cmd, inp=(pw + "\n") if pw else None, timeout=60)
+    if code == 0:
+        return ok("Connected to " + ssid)
+    return fail("Couldn't connect. Check the password and try again." if pw else (err.strip() or "Couldn't connect"))
+
+
+# =================================================================== main
+PAGES = {
+    "wifi": (lambda a: {}, set_wifi),
+    "about": (get_about, set_about), "display": (get_display, set_display), "sound": (get_sound, set_sound),
+    "notifications": (get_notifications, set_notifications), "power": (get_power, set_power),
+    "bluetooth": (get_bluetooth, set_bluetooth), "mouse": (lambda a: get_input("mouse"), set_input),
+    "touchpad": (lambda a: get_input("touchpad"), set_input), "keyboard": (get_keyboard, set_keyboard),
+    "printers": (get_printers, set_printers), "phone": (get_phone, set_phone), "network": (get_network, set_network),
+    "vpn": (get_vpn, set_vpn), "proxy": (get_proxy, set_proxy), "fonts": (get_fonts, set_fonts),
+    "icons": (get_icons, set_icons), "effects": (get_effects, set_effects), "windows": (get_windows, set_windows),
+    "search": (get_search, set_search), "corners": (get_corners, set_corners), "defaults": (get_defaults, set_defaults),
+    "startup": (get_startup, set_startup), "accounts": (get_accounts, set_accounts), "firewall": (get_firewall, set_firewall),
+    "wallet": (get_wallet, set_wallet), "permissions": (get_permissions, set_permissions),
+    "datetime": (get_datetime, set_datetime), "language": (get_language, set_language), "access": (get_access, set_access),
+}
+
+
+def main():
+    if len(sys.argv) < 3 or sys.argv[1] not in ("get", "set") or sys.argv[2] not in PAGES:
+        print(json.dumps(fail("usage: twilightos-settings-pages get|set <page> ...")))
+        return 2
+    getter, setter = PAGES[sys.argv[2]]
+    try:
+        if sys.argv[1] == "get":
+            res = getter(sys.argv[3] if len(sys.argv) > 3 else "")
+        else:
+            if len(sys.argv) < 4:
+                res = fail("missing key")
+            else:
+                res = setter(sys.argv[3], sys.argv[4:])
+    except Exception as e:      # never leave the window waiting without an answer
+        res = fail("%s: %s" % (type(e).__name__, e))
+    print(json.dumps(res, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,7 +1,7 @@
 /*
     TwilightOS "Dusk" launcher.
       Left  - the "now" panel: clock, search, recent items, you, lock/settings/power.
-      Right - the app shelf: category tabs (Favourites, All, Internet, Office, ...)
+      Right - the app shelf: Favourites / All apps tabs
               over a grid of app bubbles; search results replace the shelf.
 
     SPDX-FileCopyrightText: 2026 TwilightOS Project
@@ -318,16 +318,54 @@ PlasmoidItem {
                         }
                     }
 
+                    // folder shortcuts
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 2
+                        spacing: 6
+                        Repeater {
+                            model: [
+                                { icon: "folder-documents", tip: i18n("Documents"), sub: "Documents" },
+                                { icon: "folder-download", tip: i18n("Downloads"), sub: "Downloads" },
+                                { icon: "folder-pictures", tip: i18n("Pictures"), sub: "Pictures" },
+                                { icon: "folder-music", tip: i18n("Music"), sub: "Music" },
+                                { icon: "user-home", tip: i18n("Home"), sub: "" }
+                            ]
+                            delegate: HoverCard {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 38
+                                radius: 10
+                                border.color: root.border
+                                onActivated: root.openPath(modelData.sub)
+                                Kirigami.Icon { anchors.centerIn: parent; source: modelData.icon; width: 20; height: 20 }
+                                QQC2.ToolTip { id: folderTip; text: parent.modelData.tip; visible: parent.containsMouse; delay: 400 }
+                            }
+                        }
+                    }
+
                     // recent
-                    Text {
+                    RowLayout {
                         Layout.topMargin: 8
-                        text: i18n("Recent")
-                        color: root.subtext
-                        font.family: "Inter"
-                        font.pixelSize: 11
-                        font.weight: Font.DemiBold
-                        font.letterSpacing: 0.8
-                        font.capitalization: Font.AllUppercase
+                        Layout.fillWidth: true
+                        Text {
+                            text: i18n("Recent")
+                            color: root.subtext
+                            font.family: "Inter"
+                            font.pixelSize: 11
+                            font.weight: Font.DemiBold
+                            font.letterSpacing: 0.8
+                            font.capitalization: Font.AllUppercase
+                            Layout.fillWidth: true
+                        }
+                        Text {
+                            visible: recentList.count > 0
+                            text: i18n("Clear")
+                            color: clearArea.containsMouse ? root.accent : root.dim
+                            font.family: "Inter"
+                            font.pixelSize: 11
+                            MouseArea { id: clearArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: exec.run("/usr/local/bin/twilightos-settings-helper recent-clear") }
+                        }
                     }
                     ListView {
                         id: recentList
@@ -409,17 +447,8 @@ PlasmoidItem {
                     spacing: 6
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
-                    // -1 Favourites, 0 All, 1.. categories (names from the model)
-                    model: {
-                        const out = [{ row: -1, name: i18n("Favourites") }, { row: 0, name: i18n("All") }];
-                        // Only a few broad shelves (everything else is under All / search).
-                        const keep = { "Internet": i18n("Internet"), "Office": i18n("Office"), "Multimedia": i18n("Media"), "System": i18n("System") };
-                        for (let r = 1; r < rootModel.count; r++) {
-                            const name = String(rootModel.labelForRow(r) || "").trim();
-                            if (keep[name] !== undefined) out.push({ row: r, name: keep[name] });
-                        }
-                        return out;
-                    }
+                    // Two shelves only: Favourites and All apps (search finds everything else)
+                    model: [{ row: -1, name: i18n("Favourites") }, { row: 0, name: i18n("All apps") }]
                     delegate: Rectangle {
                         required property var modelData
                         readonly property bool current: root.shelf === modelData.row
@@ -601,6 +630,7 @@ PlasmoidItem {
     component HoverCard: Rectangle {
         id: hc
         property bool active: false
+        readonly property bool containsMouse: hcArea.containsMouse
         signal activated()
         signal context()
         radius: 12

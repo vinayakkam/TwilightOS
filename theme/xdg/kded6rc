@@ -44,3 +44,10 @@ autoload=false
 
 [Module-kwrited]
 autoload=false
+
+# (the module id differs between Plasma releases; cover both spellings)
+[Module-plasma_welcome]
+autoload=false
+
+[Module-plasma-welcome]
+autoload=false

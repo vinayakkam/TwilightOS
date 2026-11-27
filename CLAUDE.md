@@ -87,34 +87,31 @@ macOS conveniences. Renamed from "NovaOS" on 2026-11-21 (that name was taken).
 - Light mode: `theme/colors/TwilightLight.colors`; every widget/app uses
   Kirigami.Theme colours, so they follow light/dark.
 
-## Status (2026-11-21)
-Name is **TwilightOS** (was NovaOS; GitHub repo renamed, local folder still `novaos`).
+## Status (2026-11-27)
+Release candidate: v13 ISO (`twilightos-2026.11.27`). Tested end to end in the VM: themed
+GRUB (ISO + installed), live desktop, Setup install to disk (keyboard-driven: Alt+N/Alt+B),
+installed system boots, sign-in, idle CPU 0.0% for all processes, RAM ~840 MB idle.
 
-Verified in the VM (v9, 3D on): desktop, Dusk launcher, Settings (accent tinting),
-Task Manager (incl. Performance page argument), terminal greeting, logout, lock and
-sign-in screens, notifications bell, Quick Settings data. RAM: 1,316 MB used with
-Settings + Task Manager + Konsole open (~820 MB idle desktop); plasmashell 382 MB,
-kwin 255 MB.
+Done in this round:
+- Settings: every KDE panel link replaced by an in-app detail page (31 pages). Back end
+  `apps/settings/twilightos-settings-pages` (Python, JSON), admin actions through
+  `twilightos-settings-root` via pkexec (`org.twilightos.settings.policy`). Deep links:
+  `twilightos-settings system/display` etc. Passwords go through a private file
+  (async XHR PUT; a synchronous file PUT silently writes nothing).
+- Idle CPU: meters read /proc (no ksystemstats), clock wakes per minute, Quick Settings
+  polls every 2 min when closed, `nowatchdog`, dirty writeback 15 s, CUPS socket-activated.
+- GRUB: font names fixed ("Inter Regular 20"), pill spacing (pieces draw 12 px outside the
+  item), progress bar dropped (GRUB ignores its height), theme path `($root)/boot/grub/...`.
+- Launcher tabs: Favourites + All apps only. Show-password eye on sign-in and lock screens.
+  Lock screen battery only when a battery exists. Welcome Center suppressed. Task Manager
+  hides kernel threads and sorts by memory. Defaults in /etc/xdg/mimeapps.list. Added
+  cups, ufw (on after install), networkmanager-openvpn, haruna.
 
-Built but not yet verified (v10): Setup installer + a real install to the VM disk,
-GRUB themed menu (ISO and installed), light mode, launcher tabs trimmed to
-Favourites/All/Internet/Office/Media/System, dock now always visible (dodge-windows
-was unreliable; still selectable in Settings > Taskbar).
-
-Next session (resume here):
-- **Bug:** the v10 ISO GRUB menu fails with "theme.txt / inter-*.pf2 not found" under
-  /boot/grub/themes/twilightos: archiso does not copy the `grub/themes/` subfolder
-  from the profile onto the ISO. Fix: copy it into `$work/iso/boot/grub/themes`
-  (e.g. via a build step after mkarchiso stages the ISO tree, or put the theme in a
-  path archiso copies), rebuild, then run `scripts	est-install.ps1` (GRUB, light
-  mode, Setup window, real install to the VM disk, boot from disk).
-- Build note: mkarchiso cannot overwrite an ISO on D: that VirtualBox still has
-  attached (same-day filename); build to WSL `/var/tmp` or remove the old ISO first.
+Testing notes: VM keyboard injection drops double quotes and the first characters after a
+window opens; put commands in `out/vmtools/*.sh` on the shared folder and prefix spaces.
+`out/vmtools/popup-shortcuts.sh` adds test-only shortcuts for the bell and meters popups.
 
 Open:
-- Quick Settings popup visuals and meters busiest-process list (ydotool clicks
-  missed at 1280x800).
-- Meta+A / Meta+N shortcuts: widget.globalShortcut throws in layout scripts.
 - Owner said "rewrite cmd": unclear; ask what they mean.
-- Old Rust install on C: (`C:\Users\User\.cargo`, `.rustup`, ~3.3 GB): owner hasn't
+- Old Rust install on C: (C:/Users/User/.cargo and .rustup, ~3.3 GB): owner hasn't
   decided whether to delete it.

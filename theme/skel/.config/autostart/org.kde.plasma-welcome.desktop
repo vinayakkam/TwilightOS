@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Welcome Center
+Exec=plasma-welcome
+# TwilightOS opens straight to the desktop; the KDE welcome tour stays in the app list.
+Hidden=true

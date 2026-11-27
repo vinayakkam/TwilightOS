@@ -10,6 +10,7 @@
 #   /run/twilightos-install/progress   as "percent|message"  (percent -1 = failed)
 # and the full log to /run/twilightos-install/install.log
 set -euo pipefail
+umask 022    # progress/log must stay readable by the Setup window (the password file is chmod 600)
 
 STATE=/run/twilightos-install
 TARGET=/mnt/twilightos-target
@@ -87,7 +88,8 @@ install_system() {
     # ---- disk
     progress 2 "Preparing $DISK"
     umount -R "$TARGET" 2>/dev/null || true
-    swapoff -a 2>/dev/null || true
+    # only swap on the target disk (not the live session's zram)
+    for part in $(lsblk -lno PATH,FSTYPE "$DISK" | awk '$2 == "swap" {print $1}'); do swapoff "$part" 2>/dev/null || true; done
     for part in $(lsblk -lno PATH "$DISK" | tail -n +2); do umount "$part" 2>/dev/null || true; done
     wipefs -af "$DISK" >/dev/null
     sgdisk --zap-all "$DISK" >/dev/null
@@ -120,8 +122,9 @@ install_system() {
     progress 8 "Copying TwilightOS to your disk"
     [[ -f "$SFS" ]] || fail "System image not found ($SFS)"
     unsquashfs -f -d "$TARGET" -percentage "$SFS" 2>/dev/null | while read -r pct; do
-        [[ "$pct" =~ ^[0-9]+$ ]] && progress $(( 8 + pct * 62 / 100 )) "Copying TwilightOS to your disk"
+        if [[ "$pct" =~ ^[0-9]+$ ]]; then progress $(( 8 + pct * 62 / 100 )) "Copying TwilightOS to your disk"; fi
     done
+    [[ -x "$TARGET/usr/bin/bash" ]] || fail "Copying the system failed"
     [[ -f "$TARGET/boot/vmlinuz-linux" ]] || install -Dm644 "$KERNEL" "$TARGET/boot/vmlinuz-linux"
 
     # ---- turn the live system into an installed one
@@ -176,6 +179,10 @@ EOF
     echo '%wheel ALL=(ALL:ALL) ALL' > "$TARGET/etc/sudoers.d/10-wheel"
     chmod 440 "$TARGET/etc/sudoers.d/10-wheel"
 
+    # package signing keys, so updates work on the installed system
+    arch-chroot "$TARGET" pacman-key --init >/dev/null 2>&1 || true
+    arch-chroot "$TARGET" pacman-key --populate archlinux >/dev/null 2>&1 || true
+
     progress 82 "Preparing the boot image"
     arch-chroot "$TARGET" mkinitcpio -P >/dev/null 2>&1 || arch-chroot "$TARGET" mkinitcpio -p linux
 
@@ -185,7 +192,7 @@ EOF
     sed -i \
         -e 's/^GRUB_DISTRIBUTOR=.*/GRUB_DISTRIBUTOR="TwilightOS"/' \
         -e 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=3/' \
-        -e 's/^GRUB_CMDLINE_LINUX_DEFAULT=.*/GRUB_CMDLINE_LINUX_DEFAULT="quiet loglevel=3 splash"/' \
+        -e 's/^GRUB_CMDLINE_LINUX_DEFAULT=.*/GRUB_CMDLINE_LINUX_DEFAULT="quiet loglevel=3 nowatchdog"/' \
         -e 's|^#\?GRUB_THEME=.*|GRUB_THEME="/boot/grub/themes/twilightos/theme.txt"|' \
         -e 's/^GRUB_GFXMODE=.*/GRUB_GFXMODE=1920x1080,1600x900,1366x768,auto/' \
         "$TARGET/etc/default/grub"
@@ -208,7 +215,9 @@ EOF
     mkdir -p "$TARGET/.snapshots"
     mount -o "noatime,compress=zstd:1,subvol=@snapshots" "$ROOT" "$TARGET/.snapshots"
     chmod 750 "$TARGET/.snapshots"
-    for unit in NetworkManager bluetooth systemd-timesyncd fstrim.timer snapper-cleanup.timer; do
+    # firewall on: block incoming, allow outgoing (ufw only loads rules at boot, no daemon)
+    [ -f "$TARGET/etc/ufw/ufw.conf" ] && sed -i "s/^ENABLED=.*/ENABLED=yes/" "$TARGET/etc/ufw/ufw.conf"
+    for unit in NetworkManager bluetooth systemd-timesyncd fstrim.timer snapper-cleanup.timer cups.socket ufw.service; do
         arch-chroot "$TARGET" systemctl enable "$unit" >/dev/null 2>&1 || true
     done
     ln -sf /usr/lib/systemd/system/sddm.service "$TARGET/etc/systemd/system/display-manager.service"

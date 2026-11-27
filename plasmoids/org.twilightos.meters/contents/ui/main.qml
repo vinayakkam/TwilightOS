@@ -1,7 +1,10 @@
 /*
-    TwilightOS top bar: CPU and RAM as thin labelled bars (they glide to new values and
-    warm up under load). Click opens a monitor box: 60-second graphs, the busiest
-    apps, and a button for Task Manager.
+    TwilightOS top bar: CPU and RAM as thin labelled bars. Click opens a monitor box:
+    two-minute graphs, an exact memory breakdown, the busiest apps, and a button for
+    Task Manager.
+
+    Readings come straight from the kernel (/proc), so the bar needs no helper
+    process or daemon and costs almost no CPU itself.
 
     SPDX-FileCopyrightText: 2026 TwilightOS Project
     SPDX-License-Identifier: GPL-2.0-or-later
@@ -12,9 +15,7 @@ import QtQuick.Layouts
 
 import org.kde.plasma.plasmoid
 import org.kde.plasma.plasma5support as P5Support
-import org.kde.ksysguard.sensors as Sensors
 import org.kde.ksysguard.process as Process
-import org.kde.ksysguard.formatter as Formatter
 import org.kde.kitemmodels as KItemModels
 import org.kde.kirigami as Kirigami
 
@@ -29,26 +30,73 @@ PlasmoidItem {
 
     preferredRepresentation: compactRepresentation
     Plasmoid.backgroundHints: "NoBackground"
-    toolTipMainText: i18n("CPU %1% · Memory %2%", Math.round(cpu.value || 0), Math.round(ram.value || 0))
+    toolTipMainText: i18n("CPU %1% · Memory %2 of %3", Math.round(cpuPct), gb(mem.used), gb(mem.total))
     toolTipSubText: i18n("Click for details")
 
-    Sensors.Sensor { id: cpu; sensorId: "cpu/all/usage"; updateRateLimit: 1000 }
-    Sensors.Sensor { id: ram; sensorId: "memory/physical/usedPercent"; updateRateLimit: 1000 }
-    Sensors.Sensor { id: ramUsed; sensorId: "memory/physical/used"; updateRateLimit: 2000 }
-    Sensors.Sensor { id: ramTotal; sensorId: "memory/physical/total" }
+    // ---------------- Readings ----------------
+    // CPU: busy share of all cores since the previous reading (/proc/stat).
+    // Memory: "in use" = MemTotal - MemAvailable, the same figure Windows Task Manager
+    // shows. File cache the kernel can drop at once is not counted as used.
+    property real cpuPct: 0
+    property var mem: ({ total: 0, used: 0, avail: 0, cached: 0, shared: 0, swapUsed: 0, swapTotal: 0, zramOrig: 0, zramCompr: 0 })
+    readonly property real ramPct: mem.total > 0 ? 100 * mem.used / mem.total : 0
+    property var lastCpu: null
 
-    // 60 s of history, recorded all the time (two numbers a second) so the graphs
-    // are already full when the box opens
+    function readFile(path) {
+        // needs QML_XHR_ALLOW_FILE_READ=1 (set in /etc/xdg/plasma-workspace/env)
+        const x = new XMLHttpRequest();
+        x.open("GET", "file://" + path, false);
+        try { x.send(); } catch (e) { return ""; }
+        return x.responseText || "";
+    }
+    function sample() {
+        const f = ((readFile("/proc/stat").split("\n")[0]) || "").trim().split(/\s+/).slice(1).map(Number);
+        if (f.length >= 8) {
+            // idle + iowait + steal (time a VM host took back is not work done here)
+            const idle = f[3] + f[4] + (f[7] || 0);
+            const total = f.slice(0, 8).reduce((a, b) => a + b, 0);
+            if (lastCpu && total > lastCpu.total)
+                cpuPct = Math.max(0, Math.min(100, 100 * (1 - (idle - lastCpu.idle) / (total - lastCpu.total))));
+            lastCpu = { idle: idle, total: total };
+        }
+        const mi = {};
+        readFile("/proc/meminfo").split("\n").forEach(l => {
+            const m = l.match(/^(\w+):\s+(\d+)/);
+            if (m) mi[m[1]] = Number(m[2]) * 1024;          // kB -> bytes
+        });
+        if (mi.MemTotal) {
+            const z = readFile("/sys/block/zram0/mm_stat").trim().split(/\s+/).map(Number);
+            mem = {
+                total: mi.MemTotal,
+                used: mi.MemTotal - mi.MemAvailable,
+                avail: mi.MemAvailable,
+                cached: Math.max(0, (mi.Cached || 0) + (mi.Buffers || 0) + (mi.SReclaimable || 0) - (mi.Shmem || 0)),
+                shared: mi.Shmem || 0,
+                swapUsed: (mi.SwapTotal || 0) - (mi.SwapFree || 0),
+                swapTotal: mi.SwapTotal || 0,
+                zramOrig: z.length > 2 ? z[0] : 0,
+                zramCompr: z.length > 2 ? z[1] : 0
+            };
+        }
+    }
+    function gb(bytes) {
+        if (!bytes) return "0 MB";
+        if (bytes >= 1073741824) return (bytes / 1073741824).toFixed(2) + " GB";
+        return Math.round(bytes / 1048576) + " MB";
+    }
+
+    // Every 3 s in the bar, every second while the box is open; 60 points of history.
     property var cpuHist: []
     property var ramHist: []
     Timer {
-        interval: 1000
+        interval: root.expanded ? 1000 : 3000
         running: true
         repeat: true
         triggeredOnStart: true
         onTriggered: {
-            root.cpuHist = root.cpuHist.slice(-59).concat([cpu.value || 0]);
-            root.ramHist = root.ramHist.slice(-59).concat([ram.value || 0]);
+            root.sample();
+            root.cpuHist = root.cpuHist.slice(-59).concat([root.cpuPct]);
+            root.ramHist = root.ramHist.slice(-59).concat([root.ramPct]);
             if (root.expanded) root.refreshTop();
         }
     }
@@ -95,12 +143,12 @@ PlasmoidItem {
         function run(cmd) { connectSource("setsid -f " + cmd + " >/dev/null 2>&1"); root.expanded = false; }
     }
 
+    // A bar that jumps to new values: an animation on every reading kept the top bar
+    // redrawing for half of each second.
     component Meter: RowLayout {
         id: m
         property string label
         property real value: 0
-        property real shown: value
-        Behavior on shown { NumberAnimation { duration: 500; easing.type: Easing.OutCubic } }
         spacing: 6
         Text { text: m.label; color: root.subtext; font.family: "Inter"; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 0.4 }
         Rectangle {
@@ -112,9 +160,8 @@ PlasmoidItem {
             Rectangle {
                 height: parent.height
                 radius: 2
-                width: Math.max(3, parent.width * Math.min(100, m.shown) / 100)
+                width: Math.max(3, Math.round(parent.width * Math.min(100, m.value) / 100))
                 color: m.value > 85 ? root.hot : root.accent
-                Behavior on color { ColorAnimation { duration: 300 } }
             }
         }
         Text { text: Math.round(m.value) + "%"; color: root.textColor; font.family: "Inter"; font.pixelSize: 11; font.weight: Font.Medium; font.features: { "tnum": 1 }; Layout.preferredWidth: 28 }
@@ -134,14 +181,13 @@ PlasmoidItem {
             anchors.bottomMargin: 3
             radius: 6
             color: area.containsMouse || root.expanded ? Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.07) : "transparent"
-            Behavior on color { ColorAnimation { duration: 120 } }
         }
         RowLayout {
             id: row
             anchors.centerIn: parent
             spacing: 14
-            Meter { label: "CPU"; value: cpu.value || 0 }
-            Meter { label: "RAM"; value: ram.value || 0 }
+            Meter { label: "CPU"; value: root.cpuPct }
+            Meter { label: "RAM"; value: root.ramPct }
         }
     }
 
@@ -151,14 +197,15 @@ PlasmoidItem {
         id: g
         property var values: []
         property color tint: root.accent
-        onValuesChanged: requestPaint()
+        // only draw while the box is open: the history keeps updating in the background
+        onValuesChanged: if (visible && root.expanded) requestPaint()
+        onVisibleChanged: if (visible) requestPaint()
         onWidthChanged: requestPaint()
         onPaint: {
             const ctx = getContext("2d");
             ctx.reset();
             const w = width, h = height;
             if (values.length < 2) return;
-            // stretch whatever history there is across the full width
             const step = w / (values.length - 1);
             const x = i => i * step;
             const y = v => h - Math.min(1, Math.max(0, v) / 100) * (h - 3) - 1.5;
@@ -185,7 +232,7 @@ PlasmoidItem {
         property color tint      // not "color": that would replace the card's background
         property var history: []
         Layout.fillWidth: true
-        Layout.preferredHeight: 124
+        Layout.preferredHeight: 116
         radius: 10
         color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.05)
         border.color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.08)
@@ -197,31 +244,65 @@ PlasmoidItem {
                 Layout.fillWidth: true
                 Rectangle { width: 8; height: 8; radius: 4; color: card.tint }
                 Text { text: card.title; color: root.textColor; font.family: "Inter"; font.pixelSize: 13; font.weight: Font.DemiBold; Layout.fillWidth: true }
-                Text { text: card.value; color: card.tint; font.family: "Inter"; font.pixelSize: 14; font.weight: Font.DemiBold }
+                Text { text: card.value; color: card.tint; font.family: "Inter"; font.pixelSize: 14; font.weight: Font.DemiBold; font.features: { "tnum": 1 } }
             }
             Graph { Layout.fillWidth: true; Layout.fillHeight: true; tint: card.tint; values: card.history }
             Text { text: card.detail; visible: text !== ""; color: root.subtext; font.family: "Inter"; font.pixelSize: 11 }
         }
     }
 
+    // one line of the memory breakdown
+    component MemRow: RowLayout {
+        property string label
+        property string value
+        property color dot: "transparent"
+        Layout.fillWidth: true
+        spacing: 8
+        Rectangle { width: 6; height: 6; radius: 3; color: parent.dot }
+        Text { text: parent.label; color: root.subtext; font.family: "Inter"; font.pixelSize: 12; Layout.fillWidth: true }
+        Text { text: parent.value; color: root.textColor; font.family: "Inter"; font.pixelSize: 12; font.features: { "tnum": 1 } }
+    }
+
     fullRepresentation: ColumnLayout {
-        Layout.preferredWidth: Kirigami.Units.gridUnit * 20
+        Layout.preferredWidth: Kirigami.Units.gridUnit * 21
         Layout.preferredHeight: implicitHeight
         spacing: 10
 
         Card {
             title: "CPU"
-            value: Math.round(cpu.value || 0) + "%"
+            value: Math.round(root.cpuPct) + "%"
+            detail: "Last 60 seconds"
             tint: root.accent
             history: root.cpuHist
         }
         Card {
             title: "Memory"
-            value: Math.round(ram.value || 0) + "%"
-            detail: Formatter.Formatter.formatValueShowNull(ramUsed.value || 0, Formatter.Units.UnitByte)
-                    + " of " + Formatter.Formatter.formatValueShowNull(ramTotal.value || 0, Formatter.Units.UnitByte)
+            value: root.gb(root.mem.used) + "  ·  " + Math.round(root.ramPct) + "%"
+            detail: "In use of " + root.gb(root.mem.total)
             tint: root.memColor
             history: root.ramHist
+        }
+
+        // exact breakdown: used + cache + free adds up to the total
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 8
+            radius: 4
+            color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.1)
+            Row {
+                anchors.fill: parent
+                Rectangle { height: parent.height; radius: 4; color: root.memColor; width: root.mem.total ? parent.width * root.mem.used / root.mem.total : 0 }
+                Rectangle { height: parent.height; color: Qt.rgba(root.memColor.r, root.memColor.g, root.memColor.b, 0.4); width: root.mem.total ? parent.width * Math.min(root.mem.cached, root.mem.avail) / root.mem.total : 0 }
+            }
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 3
+            MemRow { label: "In use (apps and system)"; value: root.gb(root.mem.used); dot: root.memColor }
+            MemRow { label: "Cache (freed when needed)"; value: root.gb(root.mem.cached); dot: Qt.rgba(root.memColor.r, root.memColor.g, root.memColor.b, 0.4) }
+            MemRow { label: "Available"; value: root.gb(root.mem.avail) }
+            MemRow { label: "Compressed (zram)"; visible: root.mem.zramOrig > 0; value: root.gb(root.mem.zramOrig) + " in " + root.gb(root.mem.zramCompr) }
+            MemRow { label: "Swap used"; visible: root.mem.swapTotal > 0; value: root.gb(root.mem.swapUsed) + " of " + root.gb(root.mem.swapTotal) }
         }
 
         RowLayout {

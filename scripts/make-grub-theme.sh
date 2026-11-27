@@ -32,8 +32,8 @@ rsvg-convert -w 80 -h 80 "$logo" -o "$out/logo.png"
 
 # --- 9-slice pixmaps: one rounded rectangle, cut into corners / edges / centre by
 #     rendering it through nine viewBoxes (no image editor needed)
-slices() {  # slices <prefix> <fill> <fill-opacity> <stroke> <radius>
-    local prefix=$1 fill=$2 op=$3 stroke=$4 r=$5 s=64
+slices() {  # slices <prefix> <fill> <fill-opacity> <stroke> <radius> [size]
+    local prefix=$1 fill=$2 op=$3 stroke=$4 r=$5 s=${6:-64}
     cat > "$tmp/$prefix.svg.in" <<EOF
 <svg xmlns="http://www.w3.org/2000/svg" width="WIDTH" height="HEIGHT" viewBox="VIEWBOX" preserveAspectRatio="none">
   <rect x="0.5" y="0.5" width="$((s - 1))" height="$((s - 1))" rx="$r" fill="$fill" fill-opacity="$op" stroke="$stroke" stroke-opacity=".18"/>
@@ -63,7 +63,7 @@ slices select "#f2683a" ".92" "#f3b651" 12     # accent pill on the selected ent
 inter=$(fc-match -f '%{file}' 'Inter:style=Regular' 2>/dev/null || true)
 [[ -f "$inter" ]] || inter=$(ls /usr/share/fonts/inter/*.ttf /usr/share/fonts/inter/*.otf 2>/dev/null | head -n1)
 [[ -f "$inter" ]] || { echo "Inter font not found (pacman -S inter-font)" >&2; exit 1; }
-for size in 14 16 18; do grub-mkfont -n "Inter Regular" -s "$size" -o "$out/inter-regular-$size.pf2" "$inter" 2>/dev/null; done
-for size in 18 32; do grub-mkfont -b -n "Inter Bold" -s "$size" -o "$out/inter-bold-$size.pf2" "$inter" 2>/dev/null; done
+for size in 14 16 20; do grub-mkfont -n "Inter" -s "$size" -o "$out/inter-regular-$size.pf2" "$inter" 2>/dev/null; done
+for size in 20 32; do grub-mkfont -b -n "Inter" -s "$size" -o "$out/inter-bold-$size.pf2" "$inter" 2>/dev/null; done
 
 echo "  GRUB theme: $(ls "$out" | wc -l) files in $out"

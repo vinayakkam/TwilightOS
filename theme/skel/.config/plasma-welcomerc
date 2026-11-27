@@ -1,0 +1,4 @@
+# TwilightOS opens straight to the desktop: mark the KDE welcome tour as seen.
+# (It stays available as "Welcome Center" in the app list.)
+[General]
+LastSeenVersion=99.0.0

@@ -40,9 +40,8 @@ top.addWidget("org.twilightos.meters");
 // Bell: opens Plasma's notification history. Everything to its right is Quick Settings.
 var bell = top.addWidget("org.kde.plasma.notifications");
 var qs = top.addWidget("org.twilightos.quicksettings");
-// Meta+N / Meta+A like Windows. Guarded: a failure here must not stop the layout.
-try { bell.globalShortcut = "Meta+N"; } catch (e) { print("bell shortcut: " + e); }
-try { qs.globalShortcut = "Meta+A"; } catch (e) { print("quick settings shortcut: " + e); }
+// Win+A for Quick Settings is set by the widget itself (layout scripts cannot set
+// global shortcuts).
 
 // ---------------- Dock ----------------
 var dock = new Panel;
