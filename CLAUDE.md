@@ -111,18 +111,16 @@ Testing notes: VM keyboard injection drops double quotes and the first character
 window opens; put commands in `out/vmtools/*.sh` on the shared folder and prefix spaces.
 `out/vmtools/popup-shortcuts.sh` adds test-only shortcuts for the bell and meters popups.
 
-Next (paused 2026-11-28): single-file ISO built and attached by the GitHub workflow.
-- GitHub's 2 GB per-file limit also applies to workflow uploads, so the ISO (3.0 GB) must
-  shrink below 2 GiB. Candidates measured (installed sizes): wine + wine-mono + wine-gecko
-  ~1 GB (install on demand from Settings > Apps > Windows apps instead),
-  ttf-jetbrains-mono-nerd 232 MB (use ttf-jetbrains-mono; Konsole profile and kdeglobals
-  `fixed` reference "JetBrainsMono Nerd Font"), squashfs xz instead of zstd (~10-15%).
-  Rebuild, measure, then change .github/workflows/build-iso.yml to run on tags (v*),
-  build, and `gh release create`/upload the single .iso + .sha256 (needs
-  `permissions: contents: write`; watch runner disk space).
-- The site page D:\OLIT.github.io\projects\twilightos is live; its download card and join
-  commands assume two parts and must change to a single ISO when that lands.
-- A stray clone at D:\Projects\vinayakkam.github.io can be deleted (ask first).
+Single-file ISO (2026-11-28): releases are built by `.github/workflows/build-iso.yml` on a
+`v*` tag (or a manual run with a tag) and attached as one `*-x86_64.iso` + `.sha256`.
+The workflow fails if the ISO reaches 2 GiB. To stay under it (1.88 GiB now): no ONLYOFFICE
+(owner's call; office suites via Discover/Flathub), Wine installs on demand from Settings >
+Apps > Windows apps (`twilightos-settings-root install-wine`, a full -Syu), plain
+ttf-jetbrains-mono, squashfs xz, pacman NoExtract for docs/help, and plasma-meta replaced by
+its packages minus drkonqi, krdp, kup, oxygen, plasma-vault, plasma-welcome,
+plasma-login-manager and the firewall/flatpak/printer KCMs. `build-iso.sh` only builds
+`packages/*` that are listed in `iso/packages.x86_64`.
+A stray clone at D:\Projects\vinayakkam.github.io can be deleted (ask first).
 
 Open:
 - Owner said "rewrite cmd": unclear; ask what they mean.

@@ -887,7 +887,24 @@ QQC2.ApplicationWindow {
                     Setting { icon: "system-software-install"; title: "Installed apps"; subtitle: "Install, update and remove apps"; chevron: true; onClicked: app.open("plasma-discover --mode installed") }
                     Setting { icon: "preferences-desktop-default-applications"; title: "Default apps"; subtitle: "Browser, email, file manager, terminal"; chevron: true; onClicked: app.go("defaults") }
                     Setting { icon: "system-run"; title: "Startup"; subtitle: "Apps that start when you sign in"; chevron: true; onClicked: app.go("startup") }
-                    Setting { icon: "application-x-ms-dos-executable"; title: "Windows apps"; subtitle: "Configure Wine for .exe and .msi programs"; chevron: true; onClicked: app.open("winecfg") }
+                    Setting {
+                        id: wineRow
+                        property bool installed: false
+                        property bool busy: false
+                        Component.onCompleted: app.pget("wine", "", j => wineRow.installed = !!j.installed)
+                        icon: "application-x-ms-dos-executable"; title: "Windows apps"
+                        subtitle: installed ? "Configure Wine for .exe and .msi programs"
+                                  : busy ? "Installing… this downloads about 300 MB and can take a few minutes"
+                                  : "Run .exe and .msi programs with Wine. Needs an internet connection to install."
+                        chevron: installed
+                        onClicked: if (installed) app.open("winecfg")
+                        Button {
+                            visible: !wineRow.installed
+                            text: wineRow.busy ? "Installing…" : "Install"
+                            primary: true
+                            onClicked: if (!wineRow.busy) { wineRow.busy = true; app.pset("wine", "install", [], j => { wineRow.busy = false; wineRow.installed = !!j.ok; }); }
+                        }
+                    }
                     Setting { icon: "preferences-desktop-filetype-association"; title: "File associations"; chevron: true; onClicked: app.go("defaults") }
                 }
 

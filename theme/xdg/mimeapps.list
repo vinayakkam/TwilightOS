@@ -24,7 +24,3 @@ audio/mpeg=org.kde.haruna.desktop
 audio/flac=org.kde.haruna.desktop
 audio/ogg=org.kde.haruna.desktop
 audio/x-wav=org.kde.haruna.desktop
-application/vnd.openxmlformats-officedocument.wordprocessingml.document=onlyoffice-desktopeditors.desktop
-application/vnd.openxmlformats-officedocument.spreadsheetml.sheet=onlyoffice-desktopeditors.desktop
-application/vnd.openxmlformats-officedocument.presentationml.presentation=onlyoffice-desktopeditors.desktop
-application/vnd.oasis.opendocument.text=onlyoffice-desktopeditors.desktop

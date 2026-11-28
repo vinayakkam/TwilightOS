@@ -1,6 +1,6 @@
 [Appearance]
 ColorScheme=Twilight
-Font=JetBrainsMono Nerd Font,11,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+Font=JetBrains Mono,11,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
 
 [General]
 Command=/usr/local/bin/twilightos-shell

@@ -60,7 +60,6 @@ tasks.writeConfig("launchers", [
     "applications:org.kde.dolphin.desktop",
     "applications:firefox.desktop",
     "applications:org.kde.konsole.desktop",
-    "applications:onlyoffice-desktopeditors.desktop",
     "applications:org.twilightos.settings.desktop"
 ]);
 tasks.writeConfig("iconSpacing", 2);

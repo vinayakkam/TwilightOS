@@ -6,6 +6,7 @@
 #   firewall on|off             ufw
 #   printer-add <name>          add a network printer found by CUPS (driverless IPP)
 #   printer-remove <name>
+#   install-wine                Wine for Windows apps (downloads ~300 MB)
 set -eu
 [ "$(id -u)" = 0 ] || { echo "run through pkexec" >&2; exit 1; }
 cmd=${1:-}; arg=${2:-}
@@ -42,6 +43,10 @@ printer-add)
     [ -n "$uri" ] || uri=$(lpinfo -v 2>/dev/null | awk -v n="$arg" 'index($2, n) {print $2; exit}')
     [ -n "$uri" ] || { echo "Printer not found on the network" >&2; exit 2; }
     lpadmin -p "$arg" -E -v "$uri" -m everywhere
+    ;;
+install-wine)
+    # a full -Syu: installing on top of an old package list (-Sy only) can break Arch
+    pacman -Syu --noconfirm --needed wine wine-mono wine-gecko >/dev/null
     ;;
 printer-remove)
     valid_name "$arg" || { echo "bad printer name" >&2; exit 2; }

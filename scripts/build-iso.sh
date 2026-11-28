@@ -80,6 +80,12 @@ MK="$WORK_ROOT/makepkg"
 mkdir -p "$LOCALREPO" "$MK/src" "$MK/home" "$MK/work"
 for pb in "$REPO"/packages/*/PKGBUILD; do
     [[ -f "$pb" ]] || continue
+    name=$(cd "$(dirname "$pb")" && bash -c 'source <(sed "s/\r$//" PKGBUILD); echo "$pkgname"')
+    # only packages the ISO actually installs (saves downloading the others)
+    if ! grep -qx "$name" "$PROFILE/packages.x86_64"; then
+        echo "  $name (not in packages.x86_64, skipped)"
+        continue
+    fi
     id=$(cd "$(dirname "$pb")" && bash -c 'source <(sed "s/\r$//" PKGBUILD); echo "$pkgname-$pkgver-$pkgrel"')
     if compgen -G "$LOCALREPO/$id-*.pkg.tar.zst" >/dev/null; then
         echo "  $id (cached)"
@@ -94,9 +100,11 @@ for pb in "$REPO"/packages/*/PKGBUILD; do
         makepkg --force --nodeps --noconfirm --noprogressbar >/dev/null) || die "makepkg failed for $id"
 done
 rm -f "$LOCALREPO"/twilightos.db* "$LOCALREPO"/twilightos.files*
-repo-add -q "$LOCALREPO/twilightos.db.tar.gz" "$LOCALREPO"/*.pkg.tar.zst
-# Only the build's pacman.conf sees this repo; the live system keeps the stock one.
-printf '\n[twilightos]\nSigLevel = Optional TrustAll\nServer = file://%s\n' "$LOCALREPO" >> "$PROFILE/pacman.conf"
+if compgen -G "$LOCALREPO/*.pkg.tar.zst" >/dev/null; then
+    repo-add -q "$LOCALREPO/twilightos.db.tar.gz" "$LOCALREPO"/*.pkg.tar.zst
+    # Only the build's pacman.conf sees this repo; the live system keeps the stock one.
+    printf '\n[twilightos]\nSigLevel = Optional TrustAll\nServer = file://%s\n' "$LOCALREPO" >> "$PROFILE/pacman.conf"
+fi
 
 log "Fetching pinned upstream sources"
 fetch() {  # fetch <name> <url> <commit>

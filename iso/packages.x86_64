@@ -68,7 +68,52 @@ brltty
 espeakup
 
 # --- KDE Plasma 6 desktop ---
-plasma-meta
+# Plasma: plasma-meta without the crash reporter (pulls in GDB), remote desktop, Vault,
+# Welcome Center, backup tool, Oxygen theme, and the KDE panels TwilightOS Settings
+# replaces (firewall, Flatpak, printers). Flatpak itself stays for Discover/Flathub.
+aurorae
+bluedevil
+breeze
+breeze-gtk
+kactivitymanagerd
+kde-cli-tools
+kde-gtk-config
+kdecoration
+kdeplasma-addons
+kglobalacceld
+kinfocenter
+kmenuedit
+knighttime
+kpipewire
+kscreen
+kscreenlocker
+ksshaskpass
+ksystemstats
+kwallet-pam
+kwayland
+kwrited
+layer-shell-qt
+libkscreen
+libksysguard
+libplasma
+milou
+ocean-sound-theme
+plasma-activities
+plasma-activities-stats
+plasma-browser-integration
+plasma-desktop
+plasma-disks
+plasma-integration
+plasma-keyboard
+plasma-nm
+plasma-pa
+plasma-thunderbolt
+plasma-workspace
+polkit-kde-agent
+powerdevil
+systemsettings
+union
+flatpak
 sddm
 kwin
 krunner
@@ -92,23 +137,18 @@ zram-generator
 inter-font
 noto-fonts
 noto-fonts-emoji
-ttf-jetbrains-mono-nerd
+ttf-jetbrains-mono
 
 # --- Apps ---
 firefox
-# from the build-time [twilightos] repo (packages/onlyoffice-bin)
-onlyoffice-bin
 ttf-carlito
-wine
-wine-mono
-wine-gecko
+# Wine is installed on demand from Settings > Apps > Windows apps (keeps the ISO under 2 GB)
 
 # --- CLI basics ---
 fastfetch
 brightnessctl
 git
 nano
-vim
 less
 man-db
 man-pages

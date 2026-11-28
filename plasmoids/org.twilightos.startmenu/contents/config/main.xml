@@ -8,7 +8,7 @@
       <default>twilightos-start</default>
     </entry>
     <entry name="pinned" type="StringList">
-      <default>org.kde.dolphin.desktop,firefox.desktop,onlyoffice-desktopeditors.desktop,org.kde.konsole.desktop,org.twilightos.settings.desktop,org.twilightos.taskmanager.desktop,org.kde.discover.desktop,org.kde.kate.desktop,org.kde.gwenview.desktop,org.kde.okular.desktop,org.kde.spectacle.desktop,org.kde.ark.desktop</default>
+      <default>org.kde.dolphin.desktop,firefox.desktop,org.kde.konsole.desktop,org.twilightos.settings.desktop,org.twilightos.taskmanager.desktop,org.kde.discover.desktop,org.kde.kate.desktop,org.kde.gwenview.desktop,org.kde.okular.desktop,org.kde.spectacle.desktop,org.kde.ark.desktop</default>
     </entry>
     <entry name="pinsSeeded" type="Bool">
       <default>false</default>

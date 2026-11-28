@@ -1,45 +1,88 @@
 name: build-iso
 
+# Builds the TwilightOS ISO.
+# - Push a tag like v2026.12.01 (or run it by hand with a tag): the ISO is built and
+#   attached to that GitHub release as one file, with its checksum.
+# - Run it by hand without a tag for a test build (kept as a workflow artifact).
+
 on:
+  push:
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
+      tag:
+        description: "Release tag to build and publish (for example v2026.12.01). Empty: build only."
+        type: string
+        default: ""
       nvidia:
         description: "Include NVIDIA open drivers"
         type: boolean
         default: false
-  push:
-    branches: [main]
-    paths:
-      - "iso/**"
-      - "theme/**"
-      - "plasmoids/**"
-      - "calamares/**"
-      - "scripts/build-iso.sh"
-      - ".github/workflows/build-iso.yml"
+
+permissions:
+  contents: write     # create the release and upload the ISO
+
+concurrency:
+  group: build-iso-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   iso:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 150
     container:
       image: archlinux:latest
-      # mkarchiso/pacstrap need mount + chroot
-      options: --privileged
+      # mkarchiso/pacstrap need mount + chroot; the build tree (~10 GB) goes on the
+      # runner's large temporary disk (/mnt) instead of the small root disk
+      options: --privileged -v /mnt:/mnt
+    env:
+      TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
     steps:
       - name: Install build dependencies
         run: |
-          pacman -Syu --noconfirm --needed archiso git rsync librsvg base-devel grub inter-font fontconfig
+          pacman -Syu --noconfirm --needed archiso git rsync librsvg base-devel grub inter-font fontconfig github-cli
 
       - uses: actions/checkout@v4
 
       - name: Build ISO
         env:
           OUT_DIR: ${{ github.workspace }}/out
-          WORK_ROOT: /var/tmp/twilightos-build
+          WORK_ROOT: /mnt/twilightos-build
           NVIDIA: ${{ inputs.nvidia && '1' || '0' }}
         run: bash scripts/build-iso.sh
 
-      - uses: actions/upload-artifact@v4
+      - name: Check size (GitHub release files must be under 2 GiB)
+        id: iso
+        run: |
+          iso=$(ls -t out/twilightos-*.iso | head -n1)
+          size=$(stat -c %s "$iso")
+          echo "path=$iso" >> "$GITHUB_OUTPUT"
+          echo "### ISO" >> "$GITHUB_STEP_SUMMARY"
+          echo "$(basename "$iso"): $(numfmt --to=iec-i --suffix=B "$size")" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$size" -ge 2147483648 ]; then
+            echo "::error::The ISO is $(numfmt --to=iec-i --suffix=B "$size"); GitHub release files must be under 2 GiB. Trim iso/packages.x86_64."
+            exit 1
+          fi
+
+      - name: Publish to the release
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          iso="${{ steps.iso.outputs.path }}"
+          version="${TAG#v}"
+          sed -e "s/@ISO@/$(basename "$iso")/g" -e "s/@VERSION@/$version/g" .github/release-notes.md > out/notes.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$iso" "$iso.sha256" --clobber
+          else
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "TwilightOS $version" --notes-file out/notes.md "$iso" "$iso.sha256"
+          fi
+
+      - name: Keep the ISO as a workflow artifact (builds without a tag)
+        if: env.TAG == ''
+        uses: actions/upload-artifact@v4
         with:
           name: twilightos-iso
           path: |

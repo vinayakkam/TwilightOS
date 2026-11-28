@@ -40,9 +40,10 @@ macOS-style conveniences, its own look, and an installed desktop that idles well
   follows the switch, as do the accent colours.
 - **Light on memory.** About 840 MB for an idle installed desktop, with zram swap and
   idle background services trimmed. See [Performance](#performance).
-- **Ready to use.** Firefox, ONLYOFFICE, Dolphin, Konsole (with a TwilightOS greeting),
-  Kate, Okular, Gwenview, Haruna (video and music), Spectacle, Ark, Discover, Wine,
-  printing (CUPS) and a firewall (on by default after install).
+- **Ready to use.** Firefox, Dolphin, Konsole (with a TwilightOS greeting), Kate, Okular,
+  Gwenview, Haruna (video and music), Spectacle, Ark, Discover, printing (CUPS) and a
+  firewall (on by default after install). Windows-program support (Wine) installs with
+  one click from Settings › Apps, and office suites are a click away in Discover.
 
 No Microsoft or Apple logos, fonts, icons or wallpapers are used anywhere.
 
@@ -52,29 +53,15 @@ No Microsoft or Apple logos, fonts, icons or wallpapers are used anywhere.
 
 The latest ISO is on the **[Releases page](https://github.com/vinayakkam/TwilightOS/releases/latest)**.
 
-The ISO is about 3 GB and GitHub limits release files to 2 GB, so it comes in two parts.
-Join them after downloading (replace `VERSION` with the version in the file names):
-
-**Windows (PowerShell or Command Prompt)**
+Download the **`.iso`** file and its **`.sha256`** checksum from the release, then check
+the download:
 
 ```powershell
-cmd /c copy /b twilightos-VERSION-x86_64.iso.part1 + twilightos-VERSION-x86_64.iso.part2 twilightos-VERSION-x86_64.iso
-```
-
-**Linux / macOS**
-
-```sh
-cat twilightos-VERSION-x86_64.iso.part1 twilightos-VERSION-x86_64.iso.part2 > twilightos-VERSION-x86_64.iso
-```
-
-Then check the result against the `.sha256` file from the release:
-
-```powershell
-Get-FileHash twilightos-VERSION-x86_64.iso -Algorithm SHA256   # Windows
+Get-FileHash twilightos-*.iso -Algorithm SHA256   # Windows: compare with the .sha256 file
 ```
 
 ```sh
-sha256sum -c twilightos-VERSION-x86_64.iso.sha256              # Linux
+sha256sum -c twilightos-*.iso.sha256              # Linux
 ```
 
 **Make a USB stick:**
@@ -180,7 +167,7 @@ the app, and changes apply immediately:
 | **Network & internet** | Wi-Fi (connect with a password right there), airplane mode, connection properties (automatic connect, metered, static IP, DNS), VPN (WireGuard and OpenVPN files), proxy |
 | **Personalisation** | Dark or light, accent colour, wallpaper, fonts, icons, animations and effects, window behaviour (snapping, focus, buttons on the left) |
 | **Taskbar** | Floating top bar, dock behaviour, what search finds, hot corners |
-| **Apps** | Default apps (browser, email, files, photos, PDF, music, video, documents, terminal), startup apps, Windows apps (Wine) |
+| **Apps** | Default apps (browser, email, files, photos, PDF, music, video, documents, terminal), startup apps, Windows apps (installs Wine with one click) |
 | **Accounts** | Your name, picture and password; sign-in options (auto-lock, password after sleep, automatic sign-in); add, remove and promote other users |
 | **Privacy & security** | Screen lock, activity history, search indexing, firewall, saved passwords, app permissions (Flatpak) |
 | **Time & language** | Automatic time, time zone, 24-hour clock, seconds in the top bar, display language, regional formats, accessibility (magnifier, pointer size, reduce motion, sticky, slow and bounce keys) |
@@ -333,8 +320,13 @@ sudo bash scripts/build-iso.sh            # ISO -> out/
 .\scripts\test-vm.ps1                     # boot the newest ISO in VirtualBox
 ```
 
-A build takes 10–15 minutes. GitHub Actions also builds the ISO on every push
-(`.github/workflows/build-iso.yml`).
+A build takes 10–15 minutes.
+
+**Releases are built by GitHub Actions** (`.github/workflows/build-iso.yml`): push a tag
+such as `v2026.12.01` (or run the workflow by hand with a tag) and it builds the ISO and
+attaches it, with its checksum, to that release as a single file. The workflow stops if
+the ISO reaches GitHub's 2 GiB per-file limit. Run it by hand without a tag for a test
+build (kept as a workflow artifact for a week).
 
 ### Project layout
 
@@ -346,7 +338,7 @@ A build takes 10–15 minutes. GitHub Actions also builds the ISO on every push
 | `apps/settings` | Settings app (QML) and its shell helper |
 | `apps/taskmanager` | Task Manager (QML, KSysGuard models) |
 | `apps/setup` | Setup: the installer window and its root backend `twilightos-install` |
-| `packages/` | PKGBUILDs built into a local repo during the build (ONLYOFFICE) |
+| `packages/` | PKGBUILDs for a build-time local repo; only those listed in `iso/packages.x86_64` are built |
 | `scripts/` | Build, GRUB-theme generation and VirtualBox test scripts |
 
 ---

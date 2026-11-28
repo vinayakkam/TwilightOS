@@ -14,7 +14,8 @@ bootmodes=('bios.syslinux'
 pacman_conf="pacman.conf"
 airootfs_image_type="squashfs"
 # zstd builds much faster than releng's xz at a ~10% size cost; switch to xz for releases.
-airootfs_image_tool_options=('-comp' 'zstd' '-Xcompression-level' '15' '-b' '1M')
+# xz: about 10-15% smaller than zstd, so the ISO fits in one GitHub release file (< 2 GiB)
+airootfs_image_tool_options=('-comp' 'xz' '-Xbcj' 'x86' '-b' '1M' '-Xdict-size' '1M')
 # Read the live image from the boot medium instead of copying ~2.5 GB of it into RAM.
 kernel_params_x86_64="copytoram=n nowatchdog"
 file_permissions=(

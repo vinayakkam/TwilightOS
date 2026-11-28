@@ -700,7 +700,7 @@ def get_fonts(_):
     fams = sorted({l.split(",")[0].strip() for l in out("fc-list", ":", "family").splitlines() if l.strip()})
     mono = sorted({l.split(",")[0].strip() for l in out("fc-list", ":spacing=mono", "family").splitlines() if l.strip()})
     uf, us = _font(rc("kdeglobals", "General", "font", ""), "Inter", 10)
-    mf, ms = _font(rc("kdeglobals", "General", "fixed", ""), "JetBrainsMono Nerd Font", 10)
+    mf, ms = _font(rc("kdeglobals", "General", "fixed", ""), "JetBrains Mono", 10)
     return {"families": fams, "monoFamilies": mono, "ui": uf, "uiSize": us, "mono": mf, "monoSize": ms}
 
 
@@ -1256,6 +1256,18 @@ def set_access(key, args):
     return ok()
 
 
+# ------------------------------------------------------------------ wine
+def get_wine(_):
+    return {"installed": have("winecfg")}
+
+
+def set_wine(key, args):
+    if key != "install":
+        return fail("unknown")
+    code, _, err = run("pkexec", ROOT_HELPER, "install-wine", timeout=3600)
+    return ok("Windows app support is installed") if code == 0 else fail(err.strip().splitlines()[-1] if err.strip() else "Cancelled")
+
+
 # ------------------------------------------------------------------ wi-fi
 def set_wifi(key, args):
     if key != "connect":
@@ -1272,6 +1284,7 @@ def set_wifi(key, args):
 # =================================================================== main
 PAGES = {
     "wifi": (lambda a: {}, set_wifi),
+    "wine": (get_wine, set_wine),
     "about": (get_about, set_about), "display": (get_display, set_display), "sound": (get_sound, set_sound),
     "notifications": (get_notifications, set_notifications), "power": (get_power, set_power),
     "bluetooth": (get_bluetooth, set_bluetooth), "mouse": (lambda a: get_input("mouse"), set_input),
