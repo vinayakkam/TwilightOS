@@ -33,16 +33,31 @@ QQC2.ApplicationWindow {
     color: base
 
     // ---------------- Twilight tokens ----------------
-    readonly property color base: Kirigami.Theme.backgroundColor
-    readonly property color side: Qt.darker(Kirigami.Theme.backgroundColor, 1.06)
+    // Colours come from the Qt palette: in apps run by the qml tool, Kirigami.Theme reads the
+    // colour scheme once at start and misses later changes; the palette follows them at once.
+    SystemPalette { id: pal }
+    // text on top of the accent colour: dark on pale accents (light mode, yellow, mint)
+    function luminance(c) {
+        const f = v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+    }
+    // The palette's highlight is the accent mixed 70:30 with the page colour; undo that, so
+    // the apps show exactly the colour picked in Settings (and it stays visible in light mode)
+    function unmix(h, bg) {
+        const c = (x, y) => Math.max(0, Math.min(1, (x - 0.3 * y) / 0.7));
+        return Qt.rgba(c(h.r, bg.r), c(h.g, bg.g), c(h.b, bg.b), 1);
+    }
+    readonly property color accentText: luminance(accent) > 0.18 ? "#10131f" : "#ffffff"
+    readonly property color base: pal.window
+    readonly property color side: Qt.darker(pal.window, 1.06)
     readonly property color card: Qt.rgba(textColor.r, textColor.g, textColor.b, 0.045)
     readonly property color cardHover: Qt.rgba(textColor.r, textColor.g, textColor.b, 0.075)
     readonly property color border: Qt.rgba(textColor.r, textColor.g, textColor.b, 0.07)
-    readonly property color textColor: Kirigami.Theme.textColor
+    readonly property color textColor: pal.windowText
     readonly property color subtext: Qt.rgba(textColor.r, textColor.g, textColor.b, 0.66)
     readonly property color dim: Qt.rgba(textColor.r, textColor.g, textColor.b, 0.45)
     // Follows the system accent colour, so changes show up immediately
-    readonly property color accent: Kirigami.Theme.highlightColor
+    readonly property color accent: unmix(pal.highlight, pal.base)
     readonly property color accent2: Qt.lighter(accent, 1.3)
     readonly property string helper: "/usr/local/bin/twilightos-settings-helper"
 
@@ -171,6 +186,20 @@ QQC2.ApplicationWindow {
     function accentHex() {
         const p = String(theme.accent || "242,104,58").split(",").map(v => Math.max(0, Math.min(255, parseInt(v) || 0)));
         return "#" + p.map(v => v.toString(16).padStart(2, "0")).join("");
+    }
+    // changed somewhere else (Quick Settings): show the right theme and swatch here too
+    onAccentChanged: themeSync.restart()
+    onBaseChanged: themeSync.restart()
+    Timer { id: themeSync; interval: 600; onTriggered: app.refresh("theme") }
+    // mark the choice at once; the colours follow a moment later
+    function setAccent(hex) {
+        const n = parseInt(hex.slice(1), 16);
+        theme = Object.assign({}, theme, { accent: (n >> 16) + "," + ((n >> 8) & 255) + "," + (n & 255) });
+        sh.run("accent-set " + q(hex), () => app.refresh("theme"));
+    }
+    function setScheme(name) {
+        theme = Object.assign({}, theme, { scheme: name });
+        sh.run("theme-set " + name, () => app.refresh("theme"));
     }
     function open(cmd) { sh.run("open " + cmd); }
 
@@ -310,7 +339,7 @@ QQC2.ApplicationWindow {
                 width: 14; height: 14; radius: 7
                 anchors.verticalCenter: parent.verticalCenter
                 x: tg.shown ? parent.width - width - 4 : 4
-                color: tg.shown ? "#ffffff" : app.subtext
+                color: tg.shown ? app.accentText : app.subtext
                 Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
             }
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { tg.shown = !tg.shown; tg.toggled(tg.shown); } }
@@ -326,8 +355,8 @@ QQC2.ApplicationWindow {
         implicitHeight: 32
         radius: 6
         color: b.primary ? (ba.containsMouse ? Qt.lighter(app.accent, 1.08) : app.accent) : (ba.containsMouse ? app.cardHover : Qt.rgba(app.textColor.r, app.textColor.g, app.textColor.b, 0.07))
-        border.color: b.primary ? "transparent" : app.border
-        Label { id: bl; anchors.centerIn: parent; text: b.text; font.pixelSize: 13; color: b.primary ? "#ffffff" : app.textColor }
+        border.color: b.activeFocus ? app.textColor : b.primary ? "transparent" : app.border
+        Label { id: bl; anchors.centerIn: parent; text: b.text; font.pixelSize: 13; color: b.primary ? app.accentText : app.textColor }
         MouseArea { id: ba; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: b.clicked() }
     }
 
@@ -597,7 +626,7 @@ QQC2.ApplicationWindow {
                     Setting {
                         icon: app.muted ? "audio-volume-muted" : "audio-volume-high"
                         title: "Volume"; subtitle: app.sink || "Output device"
-                        QQC2.Slider {
+                        Slide {
                             from: 0; to: 100; stepSize: 1
                             value: app.volume
                             Layout.preferredWidth: 220
@@ -609,7 +638,7 @@ QQC2.ApplicationWindow {
                     Setting {
                         icon: app.mic.micmuted === "yes" ? "microphone-sensitivity-muted" : "microphone-sensitivity-high"
                         title: "Microphone"; subtitle: "Input volume"
-                        QQC2.Slider {
+                        Slide {
                             from: 0; to: 100; stepSize: 1
                             value: +app.mic.mic || 0
                             Layout.preferredWidth: 220
@@ -804,7 +833,7 @@ QQC2.ApplicationWindow {
                                     Rectangle { x: 10; y: 26; width: 110; height: 6; radius: 3; color: Qt.rgba(0.5, 0.5, 0.6, 0.5) }
                                     Rectangle { x: 10; y: 38; width: 90; height: 6; radius: 3; color: Qt.rgba(0.5, 0.5, 0.6, 0.35) } }
                                 Text { text: modelData[1]; x: 18; y: 104; font.family: "Inter"; font.pixelSize: 14; font.weight: Font.Medium; color: modelData[0] === "Twilight" ? "#f1eee6" : "#1b1b1f" }
-                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: sh.run("theme-set " + modelData[0], () => app.refresh("theme")) }
+                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: app.setScheme(modelData[0]) }
                             }
                         }
                     }
@@ -819,8 +848,8 @@ QQC2.ApplicationWindow {
                                 width: 26; height: 26; radius: 13
                                 color: modelData
                                 border.width: 2
-                                border.color: app.accentHex() === modelData ? "#ffffff" : "transparent"
-                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: sh.run("accent-set " + app.q(modelData), () => app.refresh("theme")) }
+                                border.color: app.accentHex() === modelData ? app.textColor : "transparent"
+                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: app.setAccent(modelData) }
                             }
                         }
                     }
@@ -1035,10 +1064,57 @@ QQC2.ApplicationWindow {
         property var current
         signal picked(var value)
         model: options.map(o => o[1])
-        currentIndex: Math.max(0, options.findIndex(o => String(o[0]) === String(current)))
+        readonly property int found: options.findIndex(o => String(o[0]) === String(current))
+        currentIndex: found >= 0 ? found : (current === "" || current === undefined ? 0 : -1)
+        displayText: currentIndex >= 0 ? currentText : String(current)
         onActivated: (i) => { if (String(options[i][0]) !== String(current)) picked(options[i][0]); }
         Layout.preferredWidth: 240
         font.family: "Inter"
+        // drawn here: the stock look keeps the colours it started with
+        leftPadding: 12
+        rightPadding: 34
+        contentItem: Text { text: pk.displayText; color: app.textColor; font.family: "Inter"; font.pixelSize: 13; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+        indicator: Kirigami.Icon { x: pk.width - width - 10; anchors.verticalCenter: parent.verticalCenter; width: 14; height: 14; source: "go-down"; isMask: true; color: app.subtext }
+        background: Rectangle {
+            implicitHeight: 34
+            radius: 6
+            color: Qt.rgba(app.textColor.r, app.textColor.g, app.textColor.b, pk.hovered ? 0.1 : 0.06)
+            border.color: pk.activeFocus ? app.accent : Qt.rgba(app.textColor.r, app.textColor.g, app.textColor.b, 0.2)
+            border.width: pk.activeFocus ? 2 : 1
+        }
+        delegate: QQC2.ItemDelegate {
+            id: opt
+            required property string modelData
+            required property int index
+            width: ListView.view ? ListView.view.width : implicitWidth
+            height: 34
+            highlighted: pk.highlightedIndex === index
+            contentItem: Text {
+                text: opt.modelData
+                color: opt.highlighted ? app.accentText : app.textColor
+                font.family: "Inter"
+                font.pixelSize: 13
+                font.weight: opt.index === pk.currentIndex ? Font.DemiBold : Font.Normal
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+            }
+            background: Rectangle { radius: 5; color: opt.highlighted ? app.accent : "transparent" }
+        }
+        popup: QQC2.Popup {
+            y: pk.height + 2
+            width: pk.width
+            height: Math.min(contentItem.implicitHeight + 8, 320)
+            padding: 4
+            contentItem: ListView {
+                clip: true
+                implicitHeight: contentHeight
+                model: pk.popup.visible ? pk.delegateModel : null
+                currentIndex: pk.highlightedIndex
+                boundsBehavior: Flickable.StopAtBounds
+                QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
+            }
+            background: Rectangle { radius: 8; color: pal.window; border.color: Qt.rgba(app.textColor.r, app.textColor.g, app.textColor.b, 0.2) }
+        }
     }
     // a speaker or microphone row on the Sound page
     component DeviceRow: Setting {
@@ -1050,7 +1126,7 @@ QQC2.ApplicationWindow {
         title: dev.desc
         subtitle: dev.default ? (kind === "output" ? "Sound plays here" : "Recording from here") : ""
         Button { visible: !dr.dev.default; text: "Use this"; onClicked: dr.pg.set("default-" + dr.kind, [dr.dev.name], () => app.refresh("sound")) }
-        QQC2.Slider {
+        Slide {
             id: sl
             from: 0; to: 100; stepSize: 1
             value: dr.dev.vol
@@ -1062,7 +1138,43 @@ QQC2.ApplicationWindow {
     }
     component Note: Sub { Layout.fillWidth: true; wrapMode: Text.WordWrap; Layout.topMargin: 4; Layout.bottomMargin: 4 }
     component Loading: Sub { text: "Loading…"; Layout.topMargin: 8 }
-    component Field: QQC2.TextField { Layout.preferredWidth: 220; font.family: "Inter" }
+    component Slide: QQC2.Slider {
+        id: sld
+        implicitHeight: 24
+        background: Rectangle {
+            x: sld.leftPadding
+            y: sld.topPadding + (sld.availableHeight - height) / 2
+            width: sld.availableWidth; height: 4; radius: 2
+            color: Qt.rgba(app.textColor.r, app.textColor.g, app.textColor.b, 0.18)
+            Rectangle { width: sld.visualPosition * parent.width; height: 4; radius: 2; color: app.accent }
+        }
+        handle: Rectangle {
+            x: sld.leftPadding + sld.visualPosition * (sld.availableWidth - width)
+            y: sld.topPadding + (sld.availableHeight - height) / 2
+            width: 18; height: 18; radius: 9
+            color: app.accent
+            border.width: 4
+            border.color: sld.activeFocus ? app.textColor : pal.window
+        }
+    }
+    component Field: QQC2.TextField {
+        id: fld
+        Layout.preferredWidth: 220
+        font.family: "Inter"
+        leftPadding: 10
+        rightPadding: 10
+        color: enabled ? app.textColor : app.dim
+        placeholderTextColor: app.dim
+        selectionColor: app.accent
+        selectedTextColor: app.accentText
+        background: Rectangle {
+            implicitHeight: 34
+            radius: 6
+            color: Qt.rgba(app.textColor.r, app.textColor.g, app.textColor.b, 0.06)
+            border.color: fld.activeFocus ? app.accent : Qt.rgba(app.textColor.r, app.textColor.g, app.textColor.b, 0.2)
+            border.width: fld.activeFocus ? 2 : 1
+        }
+    }
 
     readonly property var subTitles: ({
         about: "About", display: "Display", sound: "Sound", notifications: "Notifications", power: "Screen and sleep",
@@ -1192,7 +1304,7 @@ QQC2.ApplicationWindow {
                 delegate: Setting {
                     required property var modelData
                     icon: modelData.icon; title: modelData.name
-                    QQC2.Slider {
+                    Slide {
                         id: asl
                         from: 0; to: 100; stepSize: 1; value: modelData.vol
                         Layout.preferredWidth: 180
@@ -1325,7 +1437,7 @@ QQC2.ApplicationWindow {
                 Setting {
                     icon: "input-mouse"; title: "Pointer speed"
                     Sub { text: "Slow" }
-                    QQC2.Slider { from: -1; to: 1; stepSize: 0.05; value: dv.speed; Layout.preferredWidth: 200
+                    Slide { from: -1; to: 1; stepSize: 0.05; value: dv.speed; Layout.preferredWidth: 200
                                   onPressedChanged: if (!pressed) inp.set("speed", [dv.sysName, value.toFixed(2)]) }
                     Sub { text: "Fast" }
                 }
@@ -1345,7 +1457,7 @@ QQC2.ApplicationWindow {
                     Toggle { on: dv.natural; onToggled: (v) => inp.set("natural", [dv.sysName, v]) } }
                 Setting {
                     icon: "transform-move-vertical"; title: "Scrolling speed"
-                    QQC2.Slider { from: 0.2; to: 3; stepSize: 0.1; value: dv.scroll; Layout.preferredWidth: 200
+                    Slide { from: 0.2; to: 3; stepSize: 0.1; value: dv.scroll; Layout.preferredWidth: 200
                                   onPressedChanged: if (!pressed) inp.set("scroll", [dv.sysName, value.toFixed(1)]) }
                 }
             }
@@ -1391,14 +1503,14 @@ QQC2.ApplicationWindow {
             Setting {
                 icon: "chronometer"; title: "Repeat delay"; subtitle: "How long to hold a key before it repeats"
                 Sub { text: "Short" }
-                QQC2.Slider { from: 150; to: 1000; stepSize: 25; value: kb.d.delay || 600; Layout.preferredWidth: 200
+                Slide { from: 150; to: 1000; stepSize: 25; value: kb.d.delay || 600; Layout.preferredWidth: 200
                               onPressedChanged: if (!pressed) kb.set("delay", [Math.round(value)]) }
                 Sub { text: "Long" }
             }
             Setting {
                 icon: "chronometer"; title: "Repeat rate"
                 Sub { text: "Slow" }
-                QQC2.Slider { from: 5; to: 60; stepSize: 1; value: kb.d.rate || 25; Layout.preferredWidth: 200
+                Slide { from: 5; to: 60; stepSize: 1; value: kb.d.rate || 25; Layout.preferredWidth: 200
                               onPressedChanged: if (!pressed) kb.set("rate", [Math.round(value)]) }
                 Sub { text: "Fast" }
             }
