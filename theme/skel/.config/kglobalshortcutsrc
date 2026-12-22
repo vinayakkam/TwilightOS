@@ -15,3 +15,7 @@ _launch=Meta+E
 
 [services][org.kde.konsole.desktop]
 _launch=Ctrl+Alt+T
+
+[kwin]
+Window Maximize=Meta+Up\tMeta+PgUp,Meta+PgUp,Maximize Window
+Window Quick Tile Top=none,Meta+Up,Quick Tile Window to the Top
