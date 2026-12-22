@@ -9,6 +9,7 @@
 */
 
 import QtQuick
+import QtCore
 import QtQuick.Layouts
 import QtQuick.Controls as QQC2
 
@@ -53,7 +54,31 @@ PlasmoidItem {
         if (root.expanded) {
             root.query = "";
             root.shelf = -1;
+            readPrefs();
         }
+    }
+    // the same 24-hour choice as the top-bar clock
+    property bool use24: true
+    // what Settings > Taskbar > Search leaves on
+    property var runners: allRunners
+    readonly property var allRunners: [
+        "krunner_services", "krunner_systemsettings", "calculator", "unitconverter",
+        "krunner_recentdocuments", "locations", "krunner_sessions", "krunner_powerdevil"
+    ]
+    function readRunners() {
+        const x = new XMLHttpRequest();
+        x.open("GET", StandardPaths.writableLocation(StandardPaths.ConfigLocation) + "/krunnerrc", false);
+        try { x.send(); } catch (e) { return; }
+        const t = x.responseText || "";
+        const on = allRunners.filter(r => !new RegExp("^" + r + "Enabled=false", "m").test(t));
+        if (JSON.stringify(on) !== JSON.stringify(runners)) runners = on;
+    }
+    function readPrefs() {
+        readRunners();
+        const x = new XMLHttpRequest();
+        x.open("GET", StandardPaths.writableLocation(StandardPaths.ConfigLocation) + "/twilightosrc", false);
+        try { x.send(); } catch (e) { return; }
+        use24 = !/^Use24Hour=false/m.test(x.responseText || "");
     }
 
     // ---------- Data (the same models Kickoff uses) ----------
@@ -261,7 +286,7 @@ PlasmoidItem {
 
                     // clock
                     Text {
-                        text: Qt.formatTime(root.now, Qt.locale().timeFormat(Locale.ShortFormat).replace(/:ss/, ""))
+                        text: Qt.formatTime(root.now, root.use24 ? "HH:mm" : "h:mm AP")
                         color: root.textColor
                         font.family: "Inter"
                         font.pixelSize: 46

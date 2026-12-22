@@ -111,7 +111,7 @@ Rectangle {
             interval: 1000; running: true; repeat: true; triggeredOnStart: true
             onTriggered: {
                 const now = new Date();
-                clockTime.text = Qt.formatTime(now, Qt.locale().timeFormat(Locale.ShortFormat).replace(/:ss/, ""));
+                clockTime.text = Qt.formatTime(now, "HH:mm");
                 clockDate.text = Qt.formatDate(now, "dddd, d MMMM");
             }
         }

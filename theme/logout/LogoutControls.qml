@@ -237,7 +237,7 @@ Item {
             interval: 1000; running: true; repeat: true; triggeredOnStart: true
             onTriggered: {
                 const now = new Date();
-                t.text = Qt.formatTime(now, Qt.locale().timeFormat(Locale.ShortFormat).replace(/:ss/, ""));
+                t.text = Qt.formatTime(now, "HH:mm");
                 d.text = Qt.formatDate(now, "dddd, d MMMM");
             }
         }

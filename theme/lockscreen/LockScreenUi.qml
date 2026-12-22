@@ -16,6 +16,7 @@
 
 pragma ComponentBehavior: Bound
 
+import QtCore
 import QtQml
 import QtQuick
 import QtQuick.Controls
@@ -249,11 +250,20 @@ Item {
                 style: Text.Raised
                 styleColor: Qt.rgba(0, 0, 0, 0.25)
             }
+            // the same 24-hour choice as the top-bar clock
+            readonly property bool use24: {
+                const x = new XMLHttpRequest();
+                try {
+                    x.open("GET", StandardPaths.writableLocation(StandardPaths.ConfigLocation) + "/twilightosrc", false);
+                    x.send();
+                } catch (e) { return true; }
+                return !/^Use24Hour=false/m.test(x.responseText || "");
+            }
             Timer {
                 interval: 1000; running: true; repeat: true; triggeredOnStart: true
                 onTriggered: {
                     const now = new Date();
-                    timeText.text = Qt.formatTime(now, Qt.locale().timeFormat(Locale.ShortFormat).replace(/:ss/, ""));
+                    timeText.text = Qt.formatTime(now, clockBlock.use24 ? "HH:mm" : "h:mm AP");
                     dateText.text = Qt.formatDate(now, "dddd, d MMMM");
                 }
             }
