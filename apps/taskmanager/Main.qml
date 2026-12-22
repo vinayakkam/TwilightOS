@@ -36,14 +36,30 @@ QQC2.ApplicationWindow {
     title: "Task Manager"
     color: base
 
-    readonly property color base: Kirigami.Theme.backgroundColor
-    readonly property color side: Qt.darker(Kirigami.Theme.backgroundColor, 1.06)
+    // Colours come from the Qt palette: in apps run by the qml tool, Kirigami.Theme reads the
+    // colour scheme once at start and misses later changes; the palette follows them at once.
+    SystemPalette { id: pal }
+    // text on top of the accent colour: dark on pale accents (light mode, yellow, mint)
+    function luminance(c) {
+        const f = v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+    }
+    // The palette's highlight is the accent mixed 70:30 with the page colour; undo that, so
+    // the apps show exactly the colour picked in Settings (and it stays visible in light mode)
+    function unmix(h, bg) {
+        const c = (x, y) => Math.max(0, Math.min(1, (x - 0.3 * y) / 0.7));
+        return Qt.rgba(c(h.r, bg.r), c(h.g, bg.g), c(h.b, bg.b), 1);
+    }
+    readonly property color accentText: luminance(accent) > 0.18 ? "#10131f" : "#ffffff"
+    readonly property color base: pal.window
+    readonly property color side: Qt.darker(pal.window, 1.06)
     readonly property color card: Qt.rgba(textColor.r, textColor.g, textColor.b, 0.045)
     readonly property color border: Qt.rgba(textColor.r, textColor.g, textColor.b, 0.07)
-    readonly property color textColor: Kirigami.Theme.textColor
+    readonly property color textColor: pal.windowText
     readonly property color subtext: Qt.rgba(textColor.r, textColor.g, textColor.b, 0.66)
     readonly property color dim: Qt.rgba(textColor.r, textColor.g, textColor.b, 0.45)
-    readonly property color accent: Kirigami.Theme.highlightColor
+    readonly property color accent: unmix(pal.highlight, pal.base)
+    readonly property color hotText: luminance(base) > 0.4 ? "#b3401f" : "#ffd0c2"
     readonly property color cpuColor: accent
     readonly property color memColor: "#a46bff"
     readonly property color diskColor: "#5fd39b"
@@ -141,8 +157,8 @@ QQC2.ApplicationWindow {
             id: br
             anchors.centerIn: parent
             spacing: 8
-            Kirigami.Icon { visible: b.iconName !== ""; source: b.iconName; isMask: true; color: b.primary ? "#ffffff" : app.textColor; Layout.preferredWidth: 16; Layout.preferredHeight: 16 }
-            Label { text: b.text; color: b.primary ? "#ffffff" : app.textColor }
+            Kirigami.Icon { visible: b.iconName !== ""; source: b.iconName; isMask: true; color: b.primary ? app.accentText : app.textColor; Layout.preferredWidth: 16; Layout.preferredHeight: 16 }
+            Label { text: b.text; color: b.primary ? app.accentText : app.textColor }
         }
         MouseArea { id: ba; anchors.fill: parent; hoverEnabled: true; enabled: b.enabledState; cursorShape: Qt.PointingHandCursor; onClicked: b.clicked() }
     }
@@ -356,7 +372,7 @@ QQC2.ApplicationWindow {
                                       ? (sortedApps.data(sortedApps.index(cell.row, 3), Qt.DisplayRole) || "")
                                       : (cell.model.display || "")
                                 // heat the CPU / memory cells like Windows does
-                                color: cell.column === 1 && (cell.model.Value || 0) > 25 ? "#ffd0c2" : app.textColor
+                                color: cell.column === 1 && (cell.model.Value || 0) > 25 ? app.hotText : app.textColor
                             }
                         }
                         MouseArea {
