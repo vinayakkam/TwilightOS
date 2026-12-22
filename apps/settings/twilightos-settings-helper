@@ -41,6 +41,57 @@ apply_scheme() {
     plasma-apply-colorscheme "$s" >/dev/null 9>&- || kwriteconfig6 --file kdeglobals --group General --key ColorScheme "$s"
 }
 
+# ---------------- backgrounds ----------------
+# scene_file <scene> <auto|dawn|day|sunset|night>
+scene_file() {
+    t=$2
+    if [ "$t" = auto ]; then
+        m=$(( $(date +%-H) * 60 + $(date +%-M) ))
+        if   [ $m -lt 330 ];  then t=night
+        elif [ $m -lt 510 ];  then t=dawn
+        elif [ $m -lt 990 ];  then t=day
+        elif [ $m -lt 1170 ]; then t=sunset
+        else t=night; fi
+    fi
+    echo "/usr/share/twilightos/scenes/$1-$t.jpg"
+}
+desktop_wallpaper() {
+    dbus-send --session --print-reply --type=method_call --dest=org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript \
+        'string:var d=desktops()[0]; d.currentConfigGroup=["Wallpaper","org.kde.image","General"]; print(d.wallpaperPlugin=="org.kde.image" ? d.readConfig("Image","") : "");' \
+        2>/dev/null | sed -n 's/^ *string "\(.*\)"$/\1/p' | sed 's#^file://##'
+}
+# desktop and lock screen
+set_wallpaper() {
+    [ -f "$1" ] || return 1
+    case "$1" in
+        *[#%?]*)    # KDE reads these as part of a web address: give it a link with a plain name
+            d="${XDG_DATA_HOME:-$HOME/.local/share}/twilightos/desktop-picture"
+            mkdir -p "$d" && rm -f "$d"/* || return 1
+            l="$d/$(printf %s "$1" | cksum | cut -d' ' -f1).$(printf %s "${1##*.}" | tr -cd 'A-Za-z0-9')"
+            ln -s "$1" "$l" || return 1
+            set -- "$l" ;;
+    esac
+    plasma-apply-wallpaperimage "$1" >/dev/null 9>&-
+    kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group org.kde.image --group General --key Image "file://$1"
+}
+
+# ---------------- the user's own themes ----------------
+THEMES="${XDG_CONFIG_HOME:-$HOME/.config}/twilightos/themes"
+PICTURES="${XDG_DATA_HOME:-$HOME/.local/share}/twilightos/theme-pictures"
+theme_file() {
+    case "${1#custom-}" in ''|*[!0-9]*) return 1 ;; esac
+    echo "$THEMES/custom-${1#custom-}"
+}
+theme_value() { sed -n "s/^$1=//p" "$2" | head -n1; }
+# removes a theme's copied picture once nothing uses it: no other theme, not the desktop or menu
+drop_picture() {
+    case "$1" in "$PICTURES"/*) ;; *) return 0 ;; esac
+    grep -qxF "background=$1" "$THEMES"/custom-* 2>/dev/null && return 0
+    [ "$(desktop_wallpaper)" = "$1" ] && return 0
+    "$0" start-get | grep -qxF "image=$1" && return 0
+    rm -f -- "$1"
+}
+
 case "$cmd" in
 sysinfo)
     echo "product=TwilightOS"
@@ -120,7 +171,21 @@ wallpapers)
     done
     ls -1 "$HOME"/Pictures/*.jpg "$HOME"/Pictures/*.jpeg "$HOME"/Pictures/*.png 2>/dev/null | head -n 12
     ;;
-wallpaper-set)   plasma-apply-wallpaperimage "$1" >/dev/null ;;
+wallpaper-set)
+    # with "match" on, the start menu shows the same background
+    if "$0" start-get | grep -qx match=true; then
+        case "$1" in
+            */TwilightMountains/*) "$0" background mountains day ;;
+            */TwilightDunes/*)     "$0" background dunes dawn ;;
+            */TwilightOcean/*)     "$0" background ocean sunset ;;
+            */TwilightForest/*)    "$0" background forest dawn ;;
+            */TwilightCity/*)      "$0" background city night ;;
+            *)                     "$0" background "$1" ;;
+        esac
+    else
+        set_wallpaper "$1"
+    fi
+    ;;
 time-get)
     echo "tz=$(timedatectl show -p Timezone --value 2>/dev/null)"
     echo "ntp=$(timedatectl show -p NTP --value 2>/dev/null)"
@@ -229,6 +294,120 @@ panel)
         *) echo "unknown panel option" >&2; exit 2 ;;
     esac
     dbus-send --session --type=method_call --dest=org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "string:$js"
+    ;;
+start-get)
+    # start menu options (Settings > Personalisation > Start menu)
+    dbus-send --session --print-reply --type=method_call --dest=org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript \
+        'string:var w=null; panels().forEach(function(p){ var f=p.widgets("org.twilightos.startmenu"); if (f.length && !w) w=f[0]; });
+         if (w) { w.currentConfigGroup=["General"]; var d={scene:"picture",skyTime:"auto",iconSize:"medium",greeting:"true",firstTab:"favourites",places:"home,documents,downloads,pictures",match:"true",image:"/usr/share/wallpapers/Twilight/contents/images/2560x1440.jpg"};
+         var o=[]; for (var k in d) o.push(k+"="+w.readConfig(k,d[k])); print(o.join(";")); }' \
+        2>/dev/null | sed -n 's/^ *string "\(.*\)"$/\1/p' | tr ';' '\n'
+    ;;
+start-set)
+    # start-set <option> <value>
+    case "$1=$2" in
+        scene=mountains|scene=dunes|scene=ocean|scene=forest|scene=city|scene=picture) ;;
+        skyTime=auto|skyTime=dawn|skyTime=day|skyTime=sunset|skyTime=night) ;;
+        iconSize=small|iconSize=medium|iconSize=large) ;;
+        greeting=true|greeting=false|match=true|match=false) ;;
+        image=/*) [ -f "$2" ] || { echo "no such picture" >&2; exit 2; } ;;
+        firstTab=favourites|firstTab=all|firstTab=recent) ;;
+        places=*) case "$2" in *[!a-z,]*) echo "bad value" >&2; exit 2 ;; esac ;;
+        *) echo "unknown start menu option" >&2; exit 2 ;;
+    esac
+    case "$1" in
+        places) v="[$(echo "$2" | sed 's/[a-z][a-z]*/"&"/g')]" ;;
+        greeting|match) v=$2 ;;
+        *) v="\"$(printf %s "$2" | sed 's/[\\"]/\\&/g')\"" ;;
+    esac
+    dbus-send --session --type=method_call --dest=org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript \
+        "string:panels().forEach(function(p){ p.widgets('org.twilightos.startmenu').forEach(function(w){ w.currentConfigGroup=['General']; w.writeConfig('$1', $v); }); })"
+    ;;
+theme)
+    # A whole theme in one go: light or dark, accent colour, and one background for the
+    # desktop, the lock screen and the start menu. Icons are a separate choice.
+    t=
+    case "$1" in
+        denali)   s=Twilight;      a=242,104,58;  b=/usr/share/wallpapers/Twilight/contents/images/2560x1440.jpg ;;
+        dusk)     s=Twilight;      a=255,143,92;  b=mountains; t=sunset ;;
+        daylight) s=TwilightLight; a=74,124,232;  b=mountains; t=day ;;
+        desert)   s=TwilightLight; a=224,106,58;  b=dunes; t=dawn ;;
+        tide)     s=Twilight;      a=94,183,208;  b=ocean; t=sunset ;;
+        pine)     s=Twilight;      a=95,211,155;  b=forest; t=dawn ;;
+        neon)     s=Twilight;      a=164,107,255; b=city; t=night ;;
+        custom-*)
+            f=$(theme_file "$1") && [ -f "$f" ] || { echo "unknown theme" >&2; exit 2; }
+            s=$(theme_value scheme "$f"); a=$(theme_value accent "$f"); b=$(theme_value background "$f"); t=$(theme_value time "$f") ;;
+        *) echo "unknown theme" >&2; exit 2 ;;
+    esac
+    "$0" start-set match true
+    "$0" background "$b" "${t:-auto}"
+    apply_scheme "$s" "$a"
+    ;;
+themes)
+    # the user's own themes: id, name, scheme, accent, background, time (tab separated)
+    for f in "$THEMES"/custom-*; do
+        [ -f "$f" ] || continue
+        printf '%s' "${f##*/}"
+        for k in name scheme accent background time; do printf '\t%s' "$(theme_value $k "$f")"; done
+        echo
+    done
+    ;;
+theme-save)
+    # theme-save <id, or "" for a new one> <name> <scheme> <r,g,b> <scene or picture> <time>
+    id=$1
+    if [ -z "$id" ]; then
+        n=1; while [ -e "$THEMES/custom-$n" ]; do n=$((n + 1)); done
+        id=custom-$n
+    fi
+    f=$(theme_file "$id") || { echo "bad theme" >&2; exit 2; }
+    name=$(printf %s "$2" | tr -d '\n\r\t' | sed 's/^ *//; s/ *$//')
+    case "$3" in Twilight|TwilightLight) ;; *) echo "bad scheme" >&2; exit 2 ;; esac
+    echo "$4" | grep -qxE '[0-9]{1,3},[0-9]{1,3},[0-9]{1,3}' || { echo "bad accent" >&2; exit 2; }
+    case "$6" in auto|dawn|day|sunset|night) ;; *) echo "bad time" >&2; exit 2 ;; esac
+    old=$(theme_value background "$f" 2>/dev/null)
+    case "$5" in
+        mountains|dunes|ocean|forest|city) b=$5 ;;
+        "$PICTURES"/*|/usr/share/*) [ -f "$5" ] || { echo "no such picture" >&2; exit 2; }; b=$5 ;;
+        /*) # its own copy, so the theme still works when the original is moved or deleted
+            [ -f "$5" ] || { echo "no such picture" >&2; exit 2; }
+            mkdir -p "$PICTURES" || exit 1
+            case "$5" in *.*) e=$(printf %s "${5##*.}" | tr -cd 'A-Za-z0-9') ;; *) e=jpg ;; esac
+            b="$PICTURES/$id-$(date +%s).$e"
+            cp -- "$5" "$b" || exit 1 ;;
+        *) echo "bad background" >&2; exit 2 ;;
+    esac
+    mkdir -p "$THEMES" || exit 1
+    printf 'name=%s\nscheme=%s\naccent=%s\nbackground=%s\ntime=%s\n' "${name:-My theme}" "$3" "$4" "$b" "$6" > "$f.new" && mv "$f.new" "$f" || exit 1
+    [ "$old" = "$b" ] || drop_picture "$old"
+    echo "$id"
+    ;;
+theme-delete)
+    f=$(theme_file "$1") && [ -f "$f" ] || { echo "unknown theme" >&2; exit 2; }
+    old=$(theme_value background "$f")
+    rm -f "$f"
+    drop_picture "$old"
+    ;;
+background)
+    # background <scene or picture> [time of day]: on the start menu, and while "match" is on
+    # also on the desktop and the lock screen
+    [ -n "${1:-}" ] || exit 2
+    [ -n "${2:-}" ] && "$0" start-set skyTime "$2"
+    case "$1" in
+        /*) "$0" start-set image "$1" && "$0" start-set scene picture; f=$1 ;;
+        *)  "$0" start-set scene "$1" || exit 2; f= ;;
+    esac
+    eval "$("$0" start-get | grep -E '^(match|skyTime)=[a-z]+$')"
+    [ "$match" = true ] || exit 0
+    [ -n "$f" ] || f=$(scene_file "$1" "$skyTime")
+    set_wallpaper "$f"
+    ;;
+background-tick)
+    # a scene that follows the clock: move the desktop on to the current time of day
+    eval "$("$0" start-get | grep -E '^(match|skyTime|scene)=[a-z]+$')"
+    [ "$match" = true ] && [ "$skyTime" = auto ] && [ "$scene" != picture ] || exit 0
+    f=$(scene_file "$scene" auto)
+    [ "$(desktop_wallpaper)" = "$f" ] || set_wallpaper "$f"
     ;;
 panel-get)
     dbus-send --session --print-reply --type=method_call --dest=org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript \
