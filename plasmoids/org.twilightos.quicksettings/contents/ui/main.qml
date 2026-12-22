@@ -207,6 +207,22 @@ PlasmoidItem {
             from: 0; to: 100; stepSize: 1
             value: sr.value
             onMoved: sr.moved(value)
+            implicitHeight: 24
+            background: Rectangle {
+                x: slider.leftPadding
+                y: slider.topPadding + (slider.availableHeight - height) / 2
+                width: slider.availableWidth; height: 4; radius: 2
+                color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.2)
+                Rectangle { width: slider.visualPosition * parent.width; height: 4; radius: 2; color: root.accent }
+            }
+            handle: Rectangle {
+                x: slider.leftPadding + slider.visualPosition * (slider.availableWidth - width)
+                y: slider.topPadding + (slider.availableHeight - height) / 2
+                width: 16; height: 16; radius: 8
+                color: root.accent
+                border.width: slider.activeFocus ? 2 : 0
+                border.color: root.textColor
+            }
         }
         Text { text: Math.round(slider.value) + "%"; color: root.subtext; font.family: "Inter"; font.pixelSize: 12; font.features: { "tnum": 1 }; Layout.preferredWidth: 36; horizontalAlignment: Text.AlignRight }
     }
