@@ -1060,6 +1060,20 @@ def _hash(pw):
     return o.strip() if code == 0 else ""
 
 
+def _set_password(path, pw):
+    """Over D-Bus directly: on a busctl command line every user could read the hash."""
+    from gi.repository import Gio, GLib
+    h = _hash(pw)
+    if not h or not path:
+        return False
+    try:
+        Gio.bus_get_sync(Gio.BusType.SYSTEM).call_sync(ACC, path, ACC + ".User", "SetPassword", GLib.Variant("(ss)", (h, "")), None,
+                                                       Gio.DBusCallFlags.ALLOW_INTERACTIVE_AUTHORIZATION, 120000)
+        return True
+    except GLib.Error:
+        return False
+
+
 def set_accounts(key, args):
     if key == "realname":
         code, _, err = _busctl_sys("call", ACC, _my_path(), ACC + ".User", "SetRealName", "s", args[0].strip()[:64], json_out=False)
@@ -1074,9 +1088,7 @@ def set_accounts(key, args):
         pw = read_secret(args[0])
         if len(pw) < 4:
             return fail("Use at least 4 characters")
-        h = _hash(pw)
-        code, _, err = _busctl_sys("call", ACC, _my_path(), ACC + ".User", "SetPassword", "ss", h, "", json_out=False)
-        return ok("Password changed") if code == 0 else fail(err.strip() or "Cancelled")
+        return ok("Password changed") if _set_password(_my_path(), pw) else fail("The password was not changed")
     if key == "add":
         user, real, admin, pwfile = args[0], args[1], b(args[2]), args[3]
         pw = read_secret(pwfile)
@@ -1088,7 +1100,8 @@ def set_accounts(key, args):
         if code != 0 or not j:
             return fail(err.strip() or "Cancelled")
         path = j["data"][0]
-        _busctl_sys("call", ACC, path, ACC + ".User", "SetPassword", "ss", _hash(pw), "", json_out=False)
+        if not _set_password(path, pw):
+            return fail("Added %s, but the password was not set. Set it again from this page." % user)
         return ok("Added " + user)
     if key == "remove":
         uid = int(args[0])
