@@ -122,6 +122,44 @@ plasma-login-manager and the firewall/flatpak/printer KCMs. `build-iso.sh` only 
 `packages/*` that are listed in `iso/packages.x86_64`.
 A stray clone at D:\Projects\vinayakkam.github.io can be deleted (ask first).
 
+Round of 2026-12 (multi-OS, Wi-Fi, live colours, smaller ISO):
+- **Colours in apps run by `/usr/lib/qt6/bin/qml`**: `Kirigami.Theme` never updates there after
+  a scheme change; use `SystemPalette` (`pal`), as Settings, Setup and Task Manager do. Stock
+  QQC2 controls keep their first colours too, so those apps draw their own (Field, Pick/Choice,
+  Slide). Plasmoids can use Kirigami.Theme; the pure accent is `Kirigami.Theme.focusColor`.
+- Wi-Fi: `apps/settings/twilightos-wifi` (D-Bus, own secret agent) is the only back end;
+  `apps/common/WifiControl.qml` holds the state for both Settings and Quick Settings.
+- Setup: `twilightos-disks` (read-only scan, JSON) offers `free` / `shrink` / erase;
+  `twilightos-install --mode erase|free|shrink`. Alongside needs UEFI + GPT.
+- `iso/pacman.conf` NoExtract drops docs, locales Setup doesn't offer and server/router firmware.
+  A language added to Setup needs its locale kept there.
+- **Never name a QML property `on` + capital letter** (`onAccent`): QML takes it for a signal
+  handler and it silently stays unset (black text, white icons). It is `accentText` now.
+- A ColumnLayout only stretches if one of its children has `Layout.fillWidth`.
+- Task Manager's memory is `vmURSS` (readable for every process); vmPSS is not.
+- Display changes in Settings undo themselves after 15 s unless kept (`app.askKeep`).
+- `zz-twilightos-updated.hook` stamps the image as up to date, otherwise systemd rebuilds the
+  linker cache and hardware database on every live start (over 20 s).
+- `/usr/local/share/applications` holds NoDisplay copies of developer tools and duplicate apps.
+- Kicker `showAllAppsCategorized: true` lists letters, not apps; `RunnerModel` has no `querying`.
+- snap-pac snapshots before/after updates; Setup keeps the last 10.
+- Updates: Discover has no PackageKit here, so it only handles Flatpaks. Settings > Update does
+  the system: `checkupdates` (pacman-contrib + fakeroot) to list, `twilightos-settings-root
+  update` to install, as its own systemd service so closing Settings can't interrupt pacman.
+- Inside `$( )` in twilightos-install, a `grep` that finds nothing trips the ERR trap (set -E,
+  pipefail) and stops Setup: end such pipelines with `|| true`.
+- Kicker `RunnerModel`: changing `runners` on a live one kills it; create a new one instead.
+- qmllint only sees syntax. A property that doesn't exist stops the whole window, so start it.
+- KWin 6.8 only reacts to `kxkbrc` when the write announces itself: `kwriteconfig6 --notify` (the
+  old `reloadConfig` signal does nothing). `wc()` in twilightos-settings-pages always notifies.
+- Keyboard codes are `layout` or `layout:variant`. Plain `in` is Devanagari, so Setup offers
+  `in:eng`; the console has other names (gb = uk, br = br-abnt2, jp = jp106). Setup applies the
+  layout when it is picked, so the password matches what the sign-in screen will type.
+- `twilightos-update-check.timer` (user unit) notifies once a day; never in the live session.
+- Win+A and Win+N are set by the Quick Settings widget: layout scripts can't set shortcuts.
+- Splash: `theme/look-and-feel/.../contents/splash/Splash.qml`, chosen in `theme/xdg/ksplashrc`.
+- Simulated Wi-Fi in the VM: `modprobe mac80211_hwsim` + hostapd (`out/vmtools/fakewifi.sh`).
+
 Open:
 - Owner said "rewrite cmd": unclear; ask what they mean.
 - Old Rust install on C: (C:/Users/User/.cargo and .rustup, ~3.3 GB): owner hasn't
