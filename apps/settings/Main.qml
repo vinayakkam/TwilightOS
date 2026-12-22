@@ -630,20 +630,66 @@ QQC2.ApplicationWindow {
                             time: "time date clock language region typing accessibility",
                             update: "update upgrade snapshot"
                         })
-                        onAccepted: {
-                            const t = text.trim().toLowerCase();
-                            if (!t) return;
-                            const byTitle = app.pages.find(p => p.title.toLowerCase().includes(t));
-                            const byWord = Object.keys(keywords).find(k => keywords[k].split(" ").some(w => w.startsWith(t)));
-                            const id = byTitle ? byTitle.id : byWord;
-                            if (id) app.page = id;
+                        property int pick: 0
+                        onTextChanged: pick = 0
+                        onAccepted: if (hits.length) openHit(hits[Math.min(pick, hits.length - 1)])
+                        Keys.onDownPressed: pick = Math.min(pick + 1, hits.length - 1)
+                        Keys.onUpPressed: pick = Math.max(pick - 1, 0)
+                        Keys.onEscapePressed: text = ""
+                        function openHit(h) { text = ""; app.page = h.page; if (h.sub) app.go(h.sub); }
+                        // [detail page, page it belongs to, extra words]
+                        readonly property var details: [
+                            ["display", "system", "screen resolution refresh rate hz rotate monitor scale"], ["sound", "system", "volume speaker headphones microphone output input audio"],
+                            ["notifications", "system", "pop-ups bell do not disturb"], ["power", "system", "sleep suspend lid battery screen off"], ["about", "system", "device name rename hostname version"],
+                            ["bluetooth", "bluetooth", "pair headphones"], ["mouse", "bluetooth", "pointer speed scrolling cursor"], ["touchpad", "bluetooth", "tap scrolling gestures"],
+                            ["keyboard", "bluetooth", "layout language typing repeat num lock"], ["printers", "bluetooth", "print scanner"], ["phone", "bluetooth", "android iphone kde connect"],
+                            ["network", "network", "ip address dns metered static mac"], ["vpn", "network", "wireguard openvpn"], ["proxy", "network", ""],
+                            ["fonts", "personalisation", "text size"], ["icons", "personalisation", ""], ["effects", "personalisation", "animation blur transparency wobbly"],
+                            ["windows", "personalisation", "snap title bar buttons focus maximise"], ["search", "taskbar", "krunner find"], ["corners", "taskbar", "overview hot corner gestures"],
+                            ["defaults", "apps", "browser email player file types association open with"], ["startup", "apps", "autostart sign in boot"],
+                            ["you", "accounts", "password picture name change"], ["signin", "accounts", "lock automatic login"], ["users", "accounts", "add person family account"],
+                            ["firewall", "privacy", "security ufw"], ["wallet", "privacy", "kwallet keys saved passwords"], ["permissions", "privacy", "flatpak camera files"],
+                            ["datetime", "time", "clock time zone 24-hour seconds"], ["language", "time", "region format translation"], ["access", "time", "magnifier zoom screen reader sticky keys reduce motion"]]
+                        readonly property var hits: {
+                            const words = text.trim().toLowerCase().split(/\s+/).filter(w => w);
+                            if (!words.length) return [];
+                            const score = (title, extra) => {
+                                const t = title.toLowerCase(), all = (t + " " + extra).split(/[\s&]+/);
+                                if (!words.every(w => t.includes(w) || all.some(x => x.startsWith(w)))) return 0;
+                                return t.startsWith(words[0]) ? 3 : t.includes(words[0]) ? 2 : 1;
+                            };
+                            const r = [];
+                            for (const d of details) r.push({ s: score(app.subTitles[d[0]], d[2]), title: app.subTitles[d[0]], place: app.pageTitle(d[1]), page: d[1], sub: d[0] });
+                            for (const p of app.pages) r.push({ s: score(p.title, keywords[p.id] || ""), title: p.title, place: "", page: p.id, sub: "" });
+                            return r.filter(x => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 9);
                         }
                         Text { visible: !findField.text; text: "Find a setting"; color: app.dim; font: findField.font; anchors.verticalCenter: parent.verticalCenter }
                     }
                 }
 
+                Sub { visible: findField.text.trim() !== "" && findField.hits.length === 0; text: "No settings found"; Layout.leftMargin: 14; Layout.topMargin: 6 }
                 Repeater {
-                    model: app.pages
+                    model: findField.hits
+                    delegate: Rectangle {
+                        required property var modelData
+                        required property int index
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 46
+                        radius: 6
+                        color: hitArea.containsMouse || index === findField.pick ? Qt.rgba(app.textColor.r, app.textColor.g, app.textColor.b, 0.08) : "transparent"
+                        ColumnLayout {
+                            anchors.left: parent.left; anchors.right: parent.right
+                            anchors.leftMargin: 14; anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 0
+                            Label { text: modelData.title; font.pixelSize: 13; Layout.fillWidth: true }
+                            Sub { visible: text !== ""; text: modelData.place; font.pixelSize: 11; Layout.fillWidth: true }
+                        }
+                        MouseArea { id: hitArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: findField.openHit(modelData) }
+                    }
+                }
+                Repeater {
+                    model: findField.text.trim() === "" ? app.pages : []
                     delegate: Rectangle {
                         required property var modelData
                         readonly property bool current: app.page === modelData.id
