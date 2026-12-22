@@ -1,0 +1,325 @@
+#!/usr/bin/env python3
+"""TwilightOS Wi-Fi back end for Settings. Talks to NetworkManager over D-Bus.
+
+    twilightos-wifi list [--scan]            -> JSON {"networks": [...], "device": bool}
+    twilightos-wifi connect <id> [secret]    -> JSON {"ok": bool, "msg": str, "needPassword": bool}
+    twilightos-wifi disconnect
+    twilightos-wifi forget <id>
+
+<id> is the network name in hex, so any name works (colons, quotes, emoji). [secret] is
+a private file holding the password; it is deleted after reading.
+
+Why not "nmcli --ask": after a wrong password it asks again forever, keeps a broken saved
+network, and types the next password after the old one. Here a wrong password fails at
+once and leaves nothing behind.
+"""
+import json
+import os
+import sys
+import time
+
+import gi
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib  # noqa: E402
+
+NM = "org.freedesktop.NetworkManager"
+NMP = "/org/freedesktop/NetworkManager"
+SETTINGS = NMP + "/Settings"
+PROPS = "org.freedesktop.DBus.Properties"
+WIFI, SEC = "802-11-wireless", "802-11-wireless-security"
+KEY_PSK, KEY_8021X, KEY_SAE, KEY_OWE = 0x100, 0x200, 0x400, 0x800
+TIMEOUT = 40
+
+bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+
+
+def call(path, iface, method, args=None, timeout=15000):
+    r = bus.call_sync(NM, path, iface, method, args, None, Gio.DBusCallFlags.NONE, timeout, None)
+    return r
+
+
+def prop(path, iface, name, default=None):
+    try:
+        return call(path, PROPS, "Get", GLib.Variant("(ss)", (iface, name))).unpack()[0]
+    except GLib.Error:
+        return default
+
+
+def wifi_device():
+    """The Wi-Fi adapter to use: a connected one first, then any that is ready."""
+    best = None
+    for d in call(NMP, NM, "GetDevices").unpack()[0]:
+        if prop(d, NM + ".Device", "DeviceType") != 2:
+            continue
+        state = prop(d, NM + ".Device", "State", 0)
+        if state >= 30 and (best is None or state > best[1]):
+            best = (d, state)
+    return best[0] if best else None
+
+
+def access_points(dev):
+    """{ssid bytes: strongest access point}"""
+    aps = {}
+    for p in prop(dev, NM + ".Device.Wireless", "AccessPoints", []):
+        try:
+            a = call(p, PROPS, "GetAll", GLib.Variant("(s)", (NM + ".AccessPoint",))).unpack()[0]
+        except GLib.Error:
+            continue        # it went out of range meanwhile
+        ssid = bytes(a["Ssid"])
+        if not ssid.strip(b"\0"):
+            continue
+        keys = a["WpaFlags"] | a["RsnFlags"]
+        if keys & KEY_8021X:
+            kind = "enterprise"
+        elif keys & KEY_PSK:
+            kind = "wpa"
+        elif keys & KEY_SAE:
+            kind = "sae"
+        elif keys & KEY_OWE or not a["Flags"] & 1:
+            kind = "owe" if keys & KEY_OWE else "open"
+        else:
+            kind = "wep"
+        if ssid not in aps or a["Strength"] > aps[ssid]["signal"]:
+            aps[ssid] = {"path": p, "signal": a["Strength"], "kind": kind}
+    return aps
+
+
+def saved():
+    """{ssid bytes: [settings path, ...]}, most recently used first"""
+    res = {}
+    for p in call(SETTINGS, NM + ".Settings", "ListConnections").unpack()[0]:
+        try:
+            s = call(p, NM + ".Settings.Connection", "GetSettings").unpack()[0]
+        except GLib.Error:
+            continue        # belongs to another user
+        w = s.get(WIFI)
+        if w and w.get("mode", "infrastructure") == "infrastructure":
+            res.setdefault(bytes(w.get("ssid", b"")), []).append((-s["connection"].get("timestamp", 0), p))
+    return {k: [p for _, p in sorted(v)] for k, v in res.items()}
+
+
+def active_ssid(dev):
+    if prop(dev, NM + ".Device", "State", 0) != 100:
+        return None
+    ap = prop(dev, NM + ".Device.Wireless", "ActiveAccessPoint", "/")
+    return bytes(prop(ap, NM + ".AccessPoint", "Ssid", b"")) if ap != "/" else None
+
+
+def scan(dev, wait=6):
+    before = prop(dev, NM + ".Device.Wireless", "LastScan", 0)
+    try:
+        call(dev, NM + ".Device.Wireless", "RequestScan", GLib.Variant("(a{sv})", ({},)))
+    except GLib.Error:
+        return              # one just ran; its results are fine
+    end = time.monotonic() + wait
+    while time.monotonic() < end and prop(dev, NM + ".Device.Wireless", "LastScan", 0) == before:
+        time.sleep(0.2)
+
+
+def cmd_list(args):
+    dev = wifi_device()
+    if not dev:
+        return {"device": False, "networks": []}
+    if "--scan" in args:
+        scan(dev)
+    known, act = saved(), active_ssid(dev)
+    nets = [{"id": s.hex(), "ssid": s.decode("utf-8", "replace"), "signal": a["signal"], "kind": a["kind"],
+             "secure": a["kind"] not in ("open", "owe"), "saved": s in known, "active": s == act}
+            for s, a in access_points(dev).items()]
+    # four signal steps, then the name: small changes in strength don't reshuffle the list
+    nets.sort(key=lambda n: (not n["active"], not n["saved"], -(n["signal"] // 25), n["ssid"].lower()))
+    return {"device": True, "networks": nets[:30]}
+
+
+# ------------------------------------------------------------------ connecting
+class Agent:
+    """Answers NetworkManager's "I need a password" for this connection attempt.
+
+    NetworkManager asks the program that started the connection first. Being asked means
+    the password was wrong (or missing), so refuse: the attempt ends right away and
+    Plasma's own password window doesn't open on top of Settings.
+    """
+    XML = """<node><interface name="org.freedesktop.NetworkManager.SecretAgent">
+      <method name="GetSecrets"><arg type="a{sa{sv}}" direction="in"/><arg type="o" direction="in"/>
+        <arg type="s" direction="in"/><arg type="as" direction="in"/><arg type="u" direction="in"/>
+        <arg type="a{sa{sv}}" direction="out"/></method>
+      <method name="CancelGetSecrets"><arg type="o" direction="in"/><arg type="s" direction="in"/></method>
+      <method name="SaveSecrets"><arg type="a{sa{sv}}" direction="in"/><arg type="o" direction="in"/></method>
+      <method name="DeleteSecrets"><arg type="a{sa{sv}}" direction="in"/><arg type="o" direction="in"/></method>
+    </interface></node>"""
+
+    def __init__(self):
+        self.asked = False
+        node = Gio.DBusNodeInfo.new_for_xml(self.XML)
+        bus.register_object(NMP + "/SecretAgent", node.interfaces[0], self.on_call, None, None)
+        call(NMP + "/AgentManager", NM + ".AgentManager", "Register", GLib.Variant("(s)", ("org.twilightos.settings",)))
+
+    def on_call(self, _c, _sender, _path, _iface, method, _params, inv):
+        if method == "GetSecrets":
+            self.asked = True
+            inv.return_dbus_error(NM + ".SecretAgent.UserCanceled", "wrong or missing password")
+        else:
+            inv.return_value(None)
+
+
+def with_password(kind, pw):
+    if kind == "wep":
+        return {"key-mgmt": GLib.Variant("s", "none"), "wep-key0": GLib.Variant("s", pw)}
+    return {"key-mgmt": GLib.Variant("s", "sae" if kind == "sae" else "wpa-psk"), "psk": GLib.Variant("s", pw)}
+
+
+def settings_variant(path, secrets=False):
+    """A saved connection as {section: {key: Variant}}, optionally with its passwords."""
+    def sections(v):
+        return {v.get_child_value(i).get_child_value(0).get_string():
+                {e.get_child_value(j).get_child_value(0).get_string(): e.get_child_value(j).get_child_value(1).get_variant()
+                 for e in [v.get_child_value(i).get_child_value(1)] for j in range(e.n_children())}
+                for i in range(v.n_children())}
+    s = sections(call(path, NM + ".Settings.Connection", "GetSettings").get_child_value(0))
+    if secrets and SEC in s:
+        try:
+            sec = sections(call(path, NM + ".Settings.Connection", "GetSecrets", GLib.Variant("(s)", (SEC,))).get_child_value(0))
+            s[SEC].update(sec.get(SEC, {}))
+        except GLib.Error:
+            pass
+    return s
+
+
+def update(path, s):
+    call(path, NM + ".Settings.Connection", "Update", GLib.Variant("(a{sa{sv}})", (s,)))
+
+
+def wait_for(active, dev, agent):
+    """-> (connected, reason). Watches the attempt until it settles."""
+    ctx, end = GLib.MainContext.default(), time.monotonic() + TIMEOUT
+    reason = 0
+    while time.monotonic() < end:
+        while ctx.iteration(False):
+            pass
+        state = prop(active, NM + ".Connection.Active", "State", 4)
+        if state == 2:
+            return True, 0
+        dstate, r = prop(dev, NM + ".Device", "StateReason", (0, 0))
+        if dstate in (110, 120) and r:
+            reason = r
+        if agent.asked:
+            return False, 7
+        if state >= 3:
+            return False, reason
+        time.sleep(0.1)
+    return False, -1
+
+
+def explain(reason, name):
+    if reason in (7, 8, 9, 10, 11):
+        return "That password didn't work. Check it and try again.", True
+    if reason in (5, 6, 15, 16, 17):
+        return "%s accepted the password but didn't give this PC an address. Try again, or restart the router." % name, False
+    if reason == 53:
+        return "%s is out of range." % name, False
+    if reason == -1:
+        return "%s took too long to answer. Move closer and try again." % name, False
+    return "Couldn't connect to %s. Try again in a moment." % name, False
+
+
+def cmd_connect(args):
+    ssid = bytes.fromhex(args[0])
+    name = ssid.decode("utf-8", "replace")
+    pw = ""
+    if len(args) > 1 and args[1]:
+        try:
+            with open(args[1], encoding="utf-8") as f:
+                pw = f.read().rstrip("\n")
+        finally:
+            try:
+                os.remove(args[1])
+            except OSError:
+                pass
+    dev = wifi_device()
+    if not dev:
+        return {"ok": False, "msg": "Wi-Fi is off or there is no Wi-Fi adapter."}
+    aps = access_points(dev)
+    if ssid not in aps:
+        scan(dev)
+        aps = access_points(dev)
+    known = saved().get(ssid, [])
+    if ssid not in aps:
+        return {"ok": False, "msg": explain(53, name)[0]}
+    ap = aps[ssid]
+    if ap["kind"] == "enterprise" and not known:
+        return {"ok": False, "enterprise": True, "msg": "%s needs a work or school sign-in." % name}
+    secure = ap["kind"] not in ("open", "owe")
+    if secure and not pw and not known:
+        return {"ok": False, "needPassword": True, "msg": ""}
+    if pw and ap["kind"] == "wpa" and not (8 <= len(pw.encode()) <= 63 or (len(pw) == 64 and all(c in "0123456789abcdefABCDEF" for c in pw))):
+        return {"ok": False, "needPassword": True, "msg": "Wi-Fi passwords have 8 to 63 characters."}
+
+    agent = Agent()
+    old = None
+    if known:
+        path = known[0]
+        if pw:
+            old = settings_variant(path, secrets=True)      # to put back if the new password is wrong
+            new = {k: dict(v) for k, v in old.items()}
+            new[SEC] = with_password(ap["kind"], pw)
+            update(path, new)
+        active = call(NMP, NM, "ActivateConnection", GLib.Variant("(ooo)", (path, dev, ap["path"]))).unpack()[0]
+    else:
+        conn = {"connection": {"id": GLib.Variant("s", name), "type": GLib.Variant("s", WIFI)},
+                WIFI: {"ssid": GLib.Variant("ay", ssid)}}
+        if secure:
+            conn[SEC] = with_password(ap["kind"], pw)
+        elif ap["kind"] == "owe":
+            conn[SEC] = {"key-mgmt": GLib.Variant("s", "owe")}
+        path, active = call(NMP, NM, "AddAndActivateConnection",
+                            GLib.Variant("(a{sa{sv}}oo)", (conn, dev, ap["path"]))).unpack()
+    good, reason = wait_for(active, dev, agent)
+    if good:
+        return {"ok": True, "msg": "Connected to " + name}
+    try:
+        call(NMP, NM, "DeactivateConnection", GLib.Variant("(o)", (active,)))
+    except GLib.Error:
+        pass                # already gone
+    if old is not None:
+        update(path, old)
+    elif not known:
+        call(path, NM + ".Settings.Connection", "Delete")
+    msg, need = explain(reason, name)
+    if need and known and not pw:
+        msg = "The saved password no longer works. Enter the new one."
+    return {"ok": False, "needPassword": need and secure, "msg": msg}
+
+
+def cmd_disconnect(_):
+    dev = wifi_device()
+    if dev:
+        call(dev, NM + ".Device", "Disconnect")
+    return {"ok": True, "msg": ""}
+
+
+def cmd_forget(args):
+    for p in saved().get(bytes.fromhex(args[0]), []):
+        call(p, NM + ".Settings.Connection", "Delete")
+    return {"ok": True, "msg": ""}
+
+
+def main():
+    cmds = {"list": cmd_list, "connect": cmd_connect, "disconnect": cmd_disconnect, "forget": cmd_forget}
+    if len(sys.argv) < 2 or sys.argv[1] not in cmds:
+        print(json.dumps({"ok": False, "msg": "usage: twilightos-wifi list|connect|disconnect|forget"}))
+        return 2
+    try:
+        res = cmds[sys.argv[1]](sys.argv[2:])
+    except GLib.Error as e:
+        denied = "PermissionDenied" in e.message or "NotAuthorized" in e.message
+        res = {"ok": False, "networks": [], "msg": "You're not allowed to change networks on this PC." if denied
+               else "Couldn't reach the network service. Try again in a moment."}
+        print(e.message, file=sys.stderr)
+    except Exception as e:      # never leave the window waiting without an answer
+        res = {"ok": False, "networks": [], "msg": "%s: %s" % (type(e).__name__, e)}
+    print(json.dumps(res, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

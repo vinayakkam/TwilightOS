@@ -115,6 +115,7 @@ powerdevil
 systemsettings
 union
 flatpak
+python-gobject
 sddm
 kwin
 krunner

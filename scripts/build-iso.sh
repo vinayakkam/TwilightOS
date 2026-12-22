@@ -177,6 +177,7 @@ install -Dm755 "$REPO/apps/settings/twilightos-settings" "$AIR/usr/local/bin/twi
 install -Dm755 "$REPO/apps/settings/twilightos-settings-helper" "$AIR/usr/local/bin/twilightos-settings-helper"
 install -Dm755 "$REPO/apps/settings/twilightos-settings-pages" "$AIR/usr/local/bin/twilightos-settings-pages"
 install -Dm755 "$REPO/apps/settings/twilightos-settings-root" "$AIR/usr/local/bin/twilightos-settings-root"
+install -Dm755 "$REPO/apps/settings/twilightos-wifi" "$AIR/usr/local/bin/twilightos-wifi"
 install -Dm644 "$REPO/apps/settings/org.twilightos.settings.policy" "$AIR/usr/share/polkit-1/actions/org.twilightos.settings.policy"
 install -Dm644 "$REPO/apps/settings/org.twilightos.settings.desktop" "$AIR/usr/share/applications/org.twilightos.settings.desktop"
 echo "0.1" > "$AIR/usr/share/twilightos/version"
