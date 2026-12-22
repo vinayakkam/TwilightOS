@@ -105,6 +105,16 @@ const glyphs = {
          <circle cx="20" cy="30" r="1.6"/><circle cx="24" cy="30" r="1.6"/><circle cx="28" cy="30" r="1.6"/></g>`,
   wine: `<path fill="none" ${S} d="M18 12h12l-1 7a5 5 0 0 1-10 0z"/><path fill="none" ${S} d="M24 24v10M19.5 35h9"/>`,
   help: `<circle fill="none" ${S} cx="24" cy="24" r="11"/><path fill="none" ${S} d="M20.5 21a3.5 3.5 0 1 1 5 3.2c-1 .5-1.5 1.2-1.5 2.3"/><circle stroke="none" cx="24" cy="30.5" r="1.5"/>`,
+  film: `<rect fill="none" ${S} x="12" y="14" width="24" height="20" rx="3.5"/><path stroke="none" d="M21 19.5v9l7.5-4.5z"/>`,
+  play: `<circle fill="none" ${S} cx="24" cy="24" r="11"/><path stroke="none" d="M21 18.8v10.4l8.4-5.2z"/>`,
+  bars: `<path fill="none" stroke-width="4" stroke-linecap="round" d="M15.5 33v-6M24 33V16M32.5 33V22"/>`,
+  info: `<circle fill="none" ${S} cx="24" cy="24" r="11"/><path fill="none" ${S} d="M24 23.5v6"/><circle stroke="none" cx="24" cy="18.7" r="1.7"/>`,
+  note: `<path fill="none" ${S} d="M17 12.5h14a2.5 2.5 0 0 1 2.5 2.5v18a2.5 2.5 0 0 1-2.5 2.5H17a2.5 2.5 0 0 1-2.5-2.5V15a2.5 2.5 0 0 1 2.5-2.5z"/>
+         <path fill="none" ${S} d="M19.5 19h9M19.5 24h9M19.5 29h5"/>`,
+  smile: `<circle fill="none" ${S} cx="24" cy="24" r="11"/><path fill="none" ${S} d="M19 26.5a5.6 5.6 0 0 0 10 0"/>
+          <circle stroke="none" cx="20" cy="20.8" r="1.7"/><circle stroke="none" cx="28" cy="20.8" r="1.7"/>`,
+  list: `<path fill="none" ${S} d="M21 16.5h13M21 24h13M21 31.5h13"/>
+         <g stroke="none"><circle cx="15.3" cy="16.5" r="1.9"/><circle cx="15.3" cy="24" r="1.9"/><circle cx="15.3" cy="31.5" r="1.9"/></g>`,
 };
 
 const apps = [
@@ -126,6 +136,13 @@ const apps = [
   [["accessories-calculator", "org.kde.kcalc"], "dusk", "calc"],
   [["wine", "wine-winecfg"], "ember", "wine"],
   [["help-browser", "help-about"], "sky", "help"],
+  [["haruna", "org.kde.haruna"], "rose", "film"],
+  [["mpv"], "dusk", "play"],
+  [["htop"], "meadow", "bars"],
+  [["hwinfo", "org.kde.kinfocenter"], "sky", "info"],
+  [["kwrite", "org.kde.kwrite"], "meadow", "note"],
+  [["preferences-desktop-emoticons"], "warm", "smile"],
+  [["kmenuedit"], "dusk", "list"],
 ];
 for (const [names, grad, glyph] of apps) {
   // the TwilightOS mark keeps its brand colours; every other glyph follows the accent
