@@ -17,6 +17,30 @@ bt_state() {
     esac
 }
 
+# airplane mode is a choice, not just "Wi-Fi happens to be off"
+airplane() {
+    if [ "$(kreadconfig6 --file twilightosrc --group Network --key Airplane --default false)" = true ] &&
+       [ "$(nmcli radio wifi 2>/dev/null)" = disabled ]; then echo on; else echo off; fi
+}
+
+# apply_scheme <scheme or "" for the current one> [accent r,g,b]
+# plasma-apply-colorscheme does nothing when the scheme is already the current one, so clear
+# the name first; it then recolours everything once, with the stored accent. (Switching to
+# another scheme and back also works, but flashes the wrong colours.) The lock keeps quick
+# clicks in order.
+apply_scheme() {
+    exec 9> "${XDG_RUNTIME_DIR:-/tmp}/twilightos-theme.lock"
+    flock -w 5 9
+    s=${1:-$(kreadconfig6 --file kdeglobals --group General --key ColorScheme --default Twilight)}
+    [ "$s" = none ] && s=Twilight
+    if [ -n "${2:-}" ]; then
+        kwriteconfig6 --file kdeglobals --group General --key AccentColor "$2"
+        kwriteconfig6 --file kdeglobals --group General --key accentColorFromWallpaper false
+    fi
+    kwriteconfig6 --file kdeglobals --group General --key ColorScheme none
+    plasma-apply-colorscheme "$s" >/dev/null 9>&- || kwriteconfig6 --file kdeglobals --group General --key ColorScheme "$s"
+}
+
 case "$cmd" in
 sysinfo)
     echo "product=TwilightOS"
@@ -78,21 +102,14 @@ theme-get)
     echo "scheme=$(kreadconfig6 --file kdeglobals --group General --key ColorScheme --default Twilight)"
     echo "accent=$(kreadconfig6 --file kdeglobals --group General --key AccentColor)"
     ;;
-theme-set)       plasma-apply-colorscheme "$1" >/dev/null ;;           # Twilight | TwilightLight
+theme-set)       apply_scheme "$1" ;;           # Twilight | TwilightLight
 accent-set)
-    # plasma-apply-colorscheme --accent-color is a no-op when the scheme is already
-    # active, so store the accent ourselves and re-apply the scheme to recolour apps.
     hex=$(echo "$1" | tr -d '#' | tr 'A-F' 'a-f')
     case "$hex" in [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;; *) echo "bad colour" >&2; exit 2 ;; esac
     r=$(printf '%d' "0x$(echo "$hex" | cut -c1-2)")
     g=$(printf '%d' "0x$(echo "$hex" | cut -c3-4)")
     b=$(printf '%d' "0x$(echo "$hex" | cut -c5-6)")
-    kwriteconfig6 --file kdeglobals --group General --key AccentColor "$r,$g,$b"
-    kwriteconfig6 --file kdeglobals --group General --key accentColorFromWallpaper false
-    scheme=$(kreadconfig6 --file kdeglobals --group General --key ColorScheme --default Twilight)
-    [ "$scheme" = BreezeDark ] && other=BreezeLight || other=BreezeDark   # flip to any other scheme and back
-    plasma-apply-colorscheme "$other" >/dev/null 2>&1
-    plasma-apply-colorscheme "$scheme" >/dev/null 2>&1
+    apply_scheme "" "$r,$g,$b"
     ;;
 wallpapers)
     for d in /usr/share/wallpapers/*/contents/images; do
@@ -148,7 +165,7 @@ dnd-set)
     ;;
 bright-set)      brightnessctl -q set "$1%" ;;
 dark-set)
-    if [ "$1" = on ]; then plasma-apply-colorscheme Twilight >/dev/null; else plasma-apply-colorscheme TwilightLight >/dev/null; fi
+    if [ "$1" = on ]; then apply_scheme Twilight; else apply_scheme TwilightLight; fi
     ;;
 mic-get)
     v=$(wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>/dev/null)
