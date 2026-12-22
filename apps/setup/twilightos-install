@@ -329,13 +329,15 @@ EOF
     umount "$TARGET/.snapshots"
     rmdir "$TARGET/.snapshots"
     arch-chroot "$TARGET" snapper --no-dbus -c root create-config / >/dev/null 2>&1 || true
+    # snap-pac takes one before and after each update; keep the last few, not the default 50
+    arch-chroot "$TARGET" snapper --no-dbus -c root set-config TIMELINE_CREATE=no NUMBER_LIMIT=10 NUMBER_LIMIT_IMPORTANT=5 >/dev/null 2>&1 || true
     btrfs subvolume delete "$TARGET/.snapshots" >/dev/null 2>&1 || true
     mkdir -p "$TARGET/.snapshots"
     mount -o "noatime,compress=zstd:1,subvol=@snapshots" "$ROOT" "$TARGET/.snapshots"
     chmod 750 "$TARGET/.snapshots"
     # firewall on: block incoming, allow outgoing (ufw only loads rules at boot, no daemon)
     [ -f "$TARGET/etc/ufw/ufw.conf" ] && sed -i "s/^ENABLED=.*/ENABLED=yes/" "$TARGET/etc/ufw/ufw.conf"
-    for unit in NetworkManager bluetooth systemd-timesyncd fstrim.timer snapper-cleanup.timer cups.socket ufw.service; do
+    for unit in NetworkManager bluetooth systemd-timesyncd fstrim.timer snapper-cleanup.timer paccache.timer cups.socket ufw.service; do
         arch-chroot "$TARGET" systemctl enable "$unit" >/dev/null 2>&1 || true
     done
     ln -sf /usr/lib/systemd/system/sddm.service "$TARGET/etc/systemd/system/display-manager.service"

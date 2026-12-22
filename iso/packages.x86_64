@@ -27,6 +27,7 @@ arch-install-scripts
 btrfs-progs
 fakeroot
 pacman-contrib
+snap-pac
 snapper
 dosfstools
 e2fsprogs
