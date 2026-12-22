@@ -135,7 +135,18 @@ PlasmoidItem {
     compactRepresentation: MouseArea {
         id: compact
         hoverEnabled: true
-        onClicked: root.expanded = !root.expanded
+        acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+        onClicked: (m) => {
+            if (m.button === Qt.MiddleButton) { root.set("muted", root.st.muted === "yes" ? "no" : "yes"); root.act("mute-toggle"); }
+            else root.expanded = !root.expanded;
+        }
+        // scroll over the icons to change the volume, middle-click to mute
+        property int wheelSum: 0
+        onWheel: (w) => {
+            wheelSum += w.angleDelta.y;
+            const steps = Math.trunc(wheelSum / 120);
+            if (steps !== 0) { wheelSum -= steps * 120; root.stepVolume(steps * 5); }
+        }
         Layout.minimumWidth: icons.implicitWidth + 18
         Layout.preferredWidth: icons.implicitWidth + 18
         Layout.fillHeight: true
