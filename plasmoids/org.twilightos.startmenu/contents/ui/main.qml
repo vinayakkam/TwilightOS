@@ -25,7 +25,12 @@ PlasmoidItem {
 
     // ---------- Twilight tokens ----------
     // Follows the system accent colour (Settings > Personalisation)
-    readonly property color accent: Kirigami.Theme.highlightColor
+    readonly property color accent: Kirigami.Theme.focusColor
+    // text on the accent colour: dark on pale accents (light mode, yellow, mint)
+    readonly property color accentText: {
+        const f = v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        return 0.2126 * f(accent.r) + 0.7152 * f(accent.g) + 0.0722 * f(accent.b) > 0.18 ? "#10131f" : "#ffffff";
+    }
     readonly property color accent2: Qt.lighter(accent, 1.3)
     readonly property color textColor: Kirigami.Theme.textColor
     readonly property color subtext: Qt.rgba(textColor.r, textColor.g, textColor.b, 0.66)
@@ -462,7 +467,7 @@ PlasmoidItem {
                             id: tabText
                             anchors.centerIn: parent
                             text: modelData.name
-                            color: parent.current ? "#ffffff" : root.textColor
+                            color: parent.current ? root.accentText : root.textColor
                             font.family: "Inter"
                             font.pixelSize: 12
                             font.weight: parent.current ? Font.DemiBold : Font.Normal

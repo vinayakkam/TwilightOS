@@ -16,7 +16,7 @@ import org.kde.kirigami as Kirigami
 PlasmoidItem {
     id: root
 
-    readonly property color accent: Kirigami.Theme.highlightColor
+    readonly property color accent: Kirigami.Theme.focusColor
     readonly property color textColor: Kirigami.Theme.textColor
     readonly property color subtext: Qt.rgba(textColor.r, textColor.g, textColor.b, 0.66)
 

@@ -22,7 +22,12 @@ import org.kde.kirigami as Kirigami
 PlasmoidItem {
     id: root
 
-    readonly property color accent: Kirigami.Theme.highlightColor
+    readonly property color accent: Kirigami.Theme.focusColor
+    // text on the accent colour: dark on pale accents (light mode, yellow, mint)
+    readonly property color accentText: {
+        const f = v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        return 0.2126 * f(accent.r) + 0.7152 * f(accent.g) + 0.0722 * f(accent.b) > 0.18 ? "#10131f" : "#ffffff";
+    }
     readonly property color memColor: "#a46bff"
     readonly property color hot: "#ff6b81"
     readonly property color textColor: Kirigami.Theme.textColor
@@ -271,7 +276,7 @@ PlasmoidItem {
         Card {
             title: "CPU"
             value: Math.round(root.cpuPct) + "%"
-            detail: "Last 60 seconds"
+            detail: "Recent activity"
             tint: root.accent
             history: root.cpuHist
         }
@@ -333,7 +338,7 @@ PlasmoidItem {
             Layout.preferredHeight: 34
             radius: 8
             color: tmArea.containsMouse ? Qt.lighter(root.accent, 1.08) : root.accent
-            Text { anchors.centerIn: parent; text: "Open Task Manager"; color: "#ffffff"; font.family: "Inter"; font.pixelSize: 13; font.weight: Font.DemiBold }
+            Text { anchors.centerIn: parent; text: "Open Task Manager"; color: root.accentText; font.family: "Inter"; font.pixelSize: 13; font.weight: Font.DemiBold }
             MouseArea { id: tmArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: exec.run("twilightos-taskmanager") }
         }
     }

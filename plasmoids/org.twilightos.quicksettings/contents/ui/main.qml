@@ -19,7 +19,12 @@ import org.kde.kirigami as Kirigami
 PlasmoidItem {
     id: root
 
-    readonly property color accent: Kirigami.Theme.highlightColor
+    readonly property color accent: Kirigami.Theme.focusColor
+    // text on the accent colour: dark on pale accents (light mode, yellow, mint)
+    readonly property color accentText: {
+        const f = v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        return 0.2126 * f(accent.r) + 0.7152 * f(accent.g) + 0.0722 * f(accent.b) > 0.18 ? "#10131f" : "#ffffff";
+    }
     readonly property color textColor: Kirigami.Theme.textColor
     readonly property color subtext: Qt.rgba(textColor.r, textColor.g, textColor.b, 0.66)
     readonly property string helper: "/usr/local/bin/twilightos-settings-helper"
@@ -153,15 +158,18 @@ PlasmoidItem {
             Kirigami.Icon {
                 source: tile.iconName
                 isMask: true
-                color: tile.on ? "#ffffff" : root.textColor
+                color: tile.on ? root.accentText : root.textColor
+                // Plasma paints symbolic icons in the theme's text colour, whatever "color" says
+                Kirigami.Theme.inherit: false
+                Kirigami.Theme.textColor: color
                 Layout.preferredWidth: 20
                 Layout.preferredHeight: 20
             }
             ColumnLayout {
                 spacing: 0
                 Layout.fillWidth: true
-                Text { text: tile.label; color: tile.on ? "#ffffff" : root.textColor; font.family: "Inter"; font.pixelSize: 13; font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.fillWidth: true }
-                Text { text: tile.sub; visible: text !== ""; color: tile.on ? Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.85) : root.subtext; font.family: "Inter"; font.pixelSize: 11; elide: Text.ElideRight; Layout.fillWidth: true }
+                Text { text: tile.label; color: tile.on ? root.accentText : root.textColor; font.family: "Inter"; font.pixelSize: 13; font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.fillWidth: true }
+                Text { text: tile.sub; visible: text !== ""; color: tile.on ? Qt.rgba(root.accentText.r, root.accentText.g, root.accentText.b, 0.85) : root.subtext; font.family: "Inter"; font.pixelSize: 11; elide: Text.ElideRight; Layout.fillWidth: true }
             }
             Rectangle {
                 visible: tile.moreCmd !== ""
@@ -169,8 +177,8 @@ PlasmoidItem {
                 Layout.preferredHeight: 22
                 radius: 11
                 color: moreArea.containsMouse ? Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.18) : "transparent"
-                Kirigami.Icon { anchors.centerIn: parent; source: "go-next"; isMask: true; color: tile.on ? "#ffffff" : root.subtext; width: 14; height: 14 }
-                MouseArea { id: moreArea; anchors.fill: parent; hoverEnabled: true; onClicked: root.open(tile.moreCmd) }
+                Kirigami.Icon { anchors.centerIn: parent; source: "go-next"; isMask: true; color: tile.on ? root.accentText : root.subtext; Kirigami.Theme.inherit: false; Kirigami.Theme.textColor: color; width: 14; height: 14 }
+                MouseArea { id: moreArea; anchors.fill: parent; hoverEnabled: true; onClicked: tile.more() }
             }
         }
     }
