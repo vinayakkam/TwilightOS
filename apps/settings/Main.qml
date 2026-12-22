@@ -1923,8 +1923,11 @@ QQC2.ApplicationWindow {
             Setting {
                 icon: "preferences-desktop-effects"; title: "Animations"
                 Repeater {
-                    model: [[0, "Off"], [0.5, "Fast"], [1, "Normal"], [2, "Slow"]]
-                    delegate: Choice { required property var modelData; text: modelData[1]; selected: Math.abs((fx.d.animation ?? 1) - modelData[0]) < 0.01; onClicked: fx.set("animation", [modelData[0]]) }
+                    model: [[0, "Off"], [0.4, "Fast"], [0.7, "Normal"], [1.5, "Slow"]]
+                    delegate: Choice { required property var modelData; text: modelData[1]; selected: {
+                        const a = fx.d.animation ?? 0.7;      // the choice closest to the real value
+                        return modelData[0] === (a <= 0 ? 0 : a < 0.55 ? 0.4 : a <= 1.1 ? 0.7 : 1.5);
+                    } onClicked: fx.set("animation", [modelData[0]]) }
                 }
             }
             Repeater {

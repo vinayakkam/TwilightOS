@@ -1286,7 +1286,7 @@ def set_access(key, args):
         wc("kaccessrc", "Keyboard", {"sticky": "StickyKeys", "slow": "SlowKeys", "bounce": "BounceKeys"}[key], "true" if on else "false")
         kwin_reconfigure()
     elif key == "reduceMotion":
-        wc("kdeglobals", "KDE", "AnimationDurationFactor", 0 if on else 1)
+        wc("kdeglobals", "KDE", "AnimationDurationFactor", 0 if on else 0.7)      # 0.7: the TwilightOS default
         notify_kglobal(3)
         kwin_reconfigure()
     elif key == "screenReader":
