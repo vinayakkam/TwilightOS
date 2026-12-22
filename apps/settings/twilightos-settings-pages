@@ -479,13 +479,30 @@ def _xkb_layouts():
                     code, _, desc = line.strip().partition(" ")
                     if code != "custom":
                         lay.append({"code": code, "name": desc.strip()})
+                        if code == "in":        # plain "in" is Devanagari
+                            lay[-1]["name"] = "Hindi (India)"
+                            lay.append({"code": "in:eng", "name": "English (India)"})
     except OSError:
         pass
     return sorted(lay, key=lambda x: x["name"])
 
 
+def _system_layout():
+    """The layout chosen in Setup, used until the user picks others here."""
+    found = {}
+    for line in out("localectl", "status").splitlines():
+        key, _, value = line.strip().partition(": ")
+        found[key] = value.strip()
+    layout, variant = found.get("X11 Layout", ""), found.get("X11 Variant", "")
+    return layout + (":" + variant if layout and variant else "")
+
+
 def get_keyboard(_):
-    current = [l for l in rc("kxkbrc", "Layout", "LayoutList", "us").split(",") if l]
+    codes = [l for l in rc("kxkbrc", "Layout", "LayoutList", "").split(",") if l]
+    variants = rc("kxkbrc", "Layout", "VariantList", "").split(",")
+    current = [c + (":" + variants[i] if i < len(variants) and variants[i] else "") for i, c in enumerate(codes)]
+    if not current:
+        current = [l for l in [_system_layout()] if l]
     return {"layouts": current or ["us"], "available": _xkb_layouts(),
             "delay": int(rc("kcminputrc", "Keyboard", "RepeatDelay", "600") or 600),
             "rate": float(rc("kcminputrc", "Keyboard", "RepeatRate", "25") or 25),
@@ -494,12 +511,12 @@ def get_keyboard(_):
 
 def set_keyboard(key, args):
     if key == "layouts":
-        codes = [c for c in args[0].split(",") if re.fullmatch(r"[a-z]{2,3}", c)]
+        codes = [c for c in args[0].split(",") if re.fullmatch(r"[a-z][a-z_/]{1,20}(:[a-z0-9_-]+)?", c)]
         if not codes:
             return fail("Choose at least one layout")
         wc("kxkbrc", "Layout", "Use", "true")
-        wc("kxkbrc", "Layout", "LayoutList", ",".join(codes))
-        wc("kxkbrc", "Layout", "VariantList", ",".join("" for _ in codes))
+        wc("kxkbrc", "Layout", "LayoutList", ",".join(c.partition(":")[0] for c in codes))
+        wc("kxkbrc", "Layout", "VariantList", ",".join(c.partition(":")[2] for c in codes))
         run("dbus-send", "--session", "--type=signal", "/Layouts", "org.kde.keyboard.reloadConfig")
         return ok()
     if key in ("delay", "rate"):
