@@ -13,5 +13,31 @@
     <entry name="pinsSeeded" type="Bool">
       <default>false</default>
     </entry>
+    <!-- Personalise panel in the menu, and Settings > Personalisation > Start menu -->
+    <entry name="scene" type="String">
+      <default>picture</default>
+    </entry>
+    <entry name="skyTime" type="String">
+      <default>auto</default>
+    </entry>
+    <entry name="iconSize" type="String">
+      <default>medium</default>
+    </entry>
+    <entry name="greeting" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="firstTab" type="String">
+      <default>favourites</default>
+    </entry>
+    <entry name="places" type="StringList">
+      <default>home,documents,downloads,pictures</default>
+    </entry>
+    <!-- picture used by the "picture" scene, and whether the desktop shows the same background -->
+    <entry name="image" type="String">
+      <default>/usr/share/wallpapers/Twilight/contents/images/2560x1440.jpg</default>
+    </entry>
+    <entry name="match" type="Bool">
+      <default>true</default>
+    </entry>
   </group>
 </kcfg>
