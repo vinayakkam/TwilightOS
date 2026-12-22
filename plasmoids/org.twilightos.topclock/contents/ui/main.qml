@@ -10,6 +10,7 @@ import QtQuick.Layouts
 import QtCore
 
 import org.kde.plasma.plasmoid
+import org.kde.plasma.clock as PlasmaClock
 import org.kde.plasma.workspace.calendar as PlasmaCalendar
 import org.kde.kirigami as Kirigami
 
@@ -42,18 +43,18 @@ PlasmoidItem {
 
     // Wake once a minute, right after the minute turns (every second only if the
     // user asked for seconds).
-    Timer {
-        id: tick
-        running: true
-        interval: 1000
-        onTriggered: {
-            root.now = new Date();
-            root.readPrefs();
-            interval = root.seconds ? 1000 - root.now.getMilliseconds() + 20
-                                    : 60000 - (root.now.getSeconds() * 1000 + root.now.getMilliseconds()) + 50;
-            restart();
-        }
+    // Plasma's clock: ticks on the minute (or second) and also right after waking from sleep,
+    // a time change or a new time zone, which a plain timer sleeps through.
+    PlasmaClock.Clock {
+        id: clock
+        trackSeconds: root.seconds
+        onTimeChanged: root.now = new Date()
+        onTimeZoneChanged: { Date.timeZoneUpdated(); root.now = new Date(); }
     }
+    Component.onCompleted: readPrefs()
+    // Settings bumps this after changing the clock options
+    readonly property string revision: Plasmoid.configuration.revision || ""
+    onRevisionChanged: { readPrefs(); now = new Date(); }
 
     compactRepresentation: MouseArea {
         id: area

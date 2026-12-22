@@ -18,6 +18,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 
 HOME = os.path.expanduser("~")
 CFG = os.path.join(HOME, ".config")
@@ -1222,6 +1223,10 @@ def set_datetime(key, args):
         code, _, err = run("timedatectl", "set-time", args[0] + ":00", timeout=120)
     elif key in ("clock24", "seconds"):
         wc("twilightosrc", "Clock", "Use24Hour" if key == "clock24" else "ShowSeconds", "true" if b(args[0]) else "false")
+        # tell the clock in the top bar, so it changes at once
+        dbus_session("org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell.evaluateScript",
+                     'string:panels().forEach(function(p){ p.widgets("org.twilightos.topclock").forEach(function(w){'
+                     ' w.currentConfigGroup = ["General"]; w.writeConfig("revision", "%d"); }); })' % time.time_ns())
         return ok()
     else:
         return fail("unknown")
