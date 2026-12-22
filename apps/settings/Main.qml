@@ -10,6 +10,7 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
+import QtCore
 import QtQuick.Window
 
 import org.kde.kirigami as Kirigami
@@ -49,6 +50,7 @@ QQC2.ApplicationWindow {
         return Qt.rgba(c(h.r, bg.r), c(h.g, bg.g), c(h.b, bg.b), 1);
     }
     readonly property color accentText: luminance(accent) > 0.18 ? "#10131f" : "#ffffff"
+    function inkOn(c) { return luminance(Qt.color(c)) > 0.18 ? "#10131f" : "#ffffff"; }
     readonly property color base: pal.window
     readonly property color side: Qt.darker(pal.window, 1.06)
     readonly property color card: Qt.rgba(textColor.r, textColor.g, textColor.b, 0.045)
@@ -101,6 +103,7 @@ QQC2.ApplicationWindow {
     property var privacy: ({})
     property var storage: ({})
     property var panel: ({})
+    property var start: ({})     // start menu options
 
     KCoreAddons.KUser { id: kuser }
 
@@ -208,8 +211,9 @@ QQC2.ApplicationWindow {
     }
     function q(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'"; }
     // kdeglobals stores the accent as "r,g,b"
-    function accentHex() {
-        const p = String(theme.accent || "242,104,58").split(",").map(v => Math.max(0, Math.min(255, parseInt(v) || 0)));
+    function accentHex() { return rgbHex(theme.accent); }
+    function rgbHex(v) {
+        const p = String(v || "242,104,58").split(",").map(v => Math.max(0, Math.min(255, parseInt(v) || 0)));
         return "#" + p.map(v => v.toString(16).padStart(2, "0")).join("");
     }
     // changed somewhere else (Quick Settings): show the right theme and swatch here too
@@ -225,6 +229,53 @@ QQC2.ApplicationWindow {
     function setScheme(name) {
         theme = Object.assign({}, theme, { scheme: name });
         sh.run("theme-set " + name, () => app.refresh("theme"));
+    }
+    // Themes set light or dark, the accent and one background everywhere (icons stay as they are)
+    readonly property var themes: [
+        { id: "denali",   name: "Denali",   scheme: "Twilight",      accent: "#f2683a", wall: "/usr/share/wallpapers/Twilight/contents/images/2560x1440.jpg", scene: "picture", time: "auto" },
+        { id: "dusk",     name: "Dusk",     scheme: "Twilight",      accent: "#ff8f5c", wall: "mountains-sunset", scene: "mountains", time: "sunset" },
+        { id: "daylight", name: "Daylight", scheme: "TwilightLight", accent: "#4a7ce8", wall: "mountains-day", scene: "mountains", time: "day" },
+        { id: "desert",   name: "Desert",   scheme: "TwilightLight", accent: "#e06a3a", wall: "dunes-dawn", scene: "dunes", time: "dawn" },
+        { id: "tide",     name: "Tide",     scheme: "Twilight",      accent: "#5eb7d0", wall: "ocean-sunset", scene: "ocean", time: "sunset" },
+        { id: "pine",     name: "Pine",     scheme: "Twilight",      accent: "#5fd39b", wall: "forest-dawn", scene: "forest", time: "dawn" },
+        { id: "neon",     name: "Neon",     scheme: "Twilight",      accent: "#a46bff", wall: "city-night", scene: "city", time: "night" }
+    ]
+    function fileName(p) { return String(p || "").split("/").pop(); }
+    function wallFile(w) { return w.startsWith("/") ? w : "/usr/share/twilightos/scenes/" + w + ".jpg"; }
+    function fileUrl(p) { return "file://" + encodeURI(p).replace(/#/g, "%23").replace(/\?/g, "%3F"); }
+    // a scene as it looks at a time of day ("auto" = now; same times as the helper)
+    function sceneFile(scene, time) {
+        const d = new Date(), m = d.getHours() * 60 + d.getMinutes();
+        return wallFile(scene + "-" + (time !== "auto" ? time : m < 330 ? "night" : m < 510 ? "dawn" : m < 990 ? "day" : m < 1170 ? "sunset" : "night"));
+    }
+    // themes made on the "Your theme" page
+    property var customThemes: []
+    function loadThemes() {
+        sh.run("themes", t => app.customThemes = !t ? [] : t.split("\n").map(l => {
+            const p = l.split("\t"), pic = String(p[4]).startsWith("/");
+            return { id: p[0], name: p[1], scheme: p[2], accent: rgbHex(p[3]), scene: pic ? "picture" : p[4], time: p[5], wall: pic ? p[4] : sceneFile(p[4], p[5]) };
+        }));
+    }
+    function isCurrent(l) {
+        return theme.scheme === l.scheme && accentHex() === l.accent && start.match === "true" && start.scene === l.scene
+            && (l.scene === "picture" ? start.image === l.wall : start.skyTime === l.time);
+    }
+    function hexRgb(h) { const n = parseInt(h.slice(1), 16); return (n >> 16) + "," + ((n >> 8) & 255) + "," + (n & 255); }
+    function setTheme(l) {
+        theme = { scheme: l.scheme, accent: hexRgb(l.accent) };
+        start = Object.assign({}, start, { scene: l.scene, match: "true", skyTime: l.time, image: l.scene === "picture" ? l.wall : start.image });
+        sh.run("theme " + l.id, () => app.refresh("theme"));
+    }
+    // a scene's name or a picture's path; goes on the desktop too when they are matched
+    function setBackground(b) {
+        const pic = b.startsWith("/");
+        start = Object.assign({}, start, pic ? { scene: "picture", image: b } : { scene: b });
+        sh.run("background " + q(b), () => app.refresh("start"));
+    }
+    function setStart(key, value) {
+        const o = {}; o[key] = String(value);
+        start = Object.assign({}, start, o);
+        sh.run("start-set " + key + " " + q(value));
     }
     function open(cmd) { sh.run("open " + cmd); }
 
@@ -242,7 +293,7 @@ QQC2.ApplicationWindow {
             sh.run("display-get", t => app.display = kv(t));
             sh.run("night-get", t => app.night = kv(t).night === "true");
         }
-        if (which === "all" || which === "theme") sh.run("theme-get", t => app.theme = kv(t));
+        if (which === "all" || which === "theme") { sh.run("theme-get", t => app.theme = kv(t)); loadThemes(); }
         if (which === "all" || which === "wall") sh.run("wallpapers", t => app.wallpapers = t ? t.split("\n") : []);
         if (which === "all" || which === "time") sh.run("time-get", t => app.time = kv(t));
         if (which === "all" || which === "power") sh.run("power-get", t => app.power = kv(t));
@@ -250,6 +301,7 @@ QQC2.ApplicationWindow {
         if (which === "all" || which === "sound") sh.run("mic-get", t => app.mic = kv(t));
         if (which === "all" || which === "privacy") sh.run("privacy-get", t => app.privacy = kv(t));
         if (which === "all" || which === "storage") sh.run("storage-get", t => app.storage = kv(t));
+        if (which === "all" || which === "theme" || which === "start") sh.run("start-get", t => app.start = kv(t));
         if (which === "all" || which === "panel") sh.run("panel-get", t => app.panel = kv(t));
     }
     Component.onCompleted: {
@@ -624,7 +676,7 @@ QQC2.ApplicationWindow {
                             network: "wifi wi-fi internet ethernet vpn proxy airplane",
                             system: "display screen scale night sound volume audio power battery sleep notifications about storage",
                             bluetooth: "bluetooth mouse touchpad keyboard printer phone devices",
-                            personalisation: "theme dark light accent colour color wallpaper background fonts icons effects",
+                            personalisation: "theme dark light accent colour color wallpaper background fonts icons effects themes preset",
                             apps: "apps default startup wine windows programs",
                             accounts: "account user password sign-in lock",
                             time: "time date clock language region typing accessibility",
@@ -644,7 +696,7 @@ QQC2.ApplicationWindow {
                             ["bluetooth", "bluetooth", "pair headphones"], ["mouse", "bluetooth", "pointer speed scrolling cursor"], ["touchpad", "bluetooth", "tap scrolling gestures"],
                             ["keyboard", "bluetooth", "layout language typing repeat num lock"], ["printers", "bluetooth", "print scanner"], ["phone", "bluetooth", "android iphone kde connect"],
                             ["network", "network", "ip address dns metered static mac"], ["vpn", "network", "wireguard openvpn"], ["proxy", "network", ""],
-                            ["fonts", "personalisation", "text size"], ["icons", "personalisation", ""], ["effects", "personalisation", "animation blur transparency wobbly"],
+                            ["theme", "personalisation", "custom make create own colours look"], ["start", "personalisation", "launcher scene sky favourites folders icon size greeting"], ["fonts", "personalisation", "text size"], ["icons", "personalisation", ""], ["effects", "personalisation", "animation blur transparency wobbly"],
                             ["windows", "personalisation", "snap title bar buttons focus maximise"], ["search", "taskbar", "krunner find"], ["corners", "taskbar", "overview hot corner gestures"],
                             ["defaults", "apps", "browser email player file types association open with"], ["startup", "apps", "autostart sign in boot"],
                             ["you", "accounts", "password picture name change"], ["signin", "accounts", "lock automatic login"], ["users", "accounts", "add person family account"],
@@ -1021,7 +1073,74 @@ QQC2.ApplicationWindow {
 
                 // ===== Personalisation =====
                 Page {
-                    Heading { text: "Theme" }
+                    Heading { text: "Themes" }
+                    Sub { text: "Colours and a matching background for the desktop, start menu and lock screen. Your icons stay as they are."; Layout.bottomMargin: 4 }
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 12
+                        Repeater {
+                            model: app.themes.concat(app.customThemes)
+                            delegate: Rectangle {
+                                id: look
+                                required property var modelData
+                                readonly property bool current: app.isCurrent(modelData)
+                                readonly property bool dark: modelData.scheme === "Twilight"
+                                activeFocusOnTab: true
+                                Keys.onSpacePressed: app.setTheme(modelData)
+                                Keys.onReturnPressed: app.setTheme(modelData)
+                                width: 208; height: 148; radius: 12
+                                color: app.card
+                                border.width: current || activeFocus ? 2 : 1
+                                border.color: current ? app.accent : activeFocus ? app.textColor : lookArea.containsMouse ? app.subtext : app.border
+                                Image {
+                                    x: 6; y: 6; width: parent.width - 12; height: 104
+                                    source: app.fileUrl(app.wallFile(look.modelData.wall))
+                                    fillMode: Image.PreserveAspectCrop; sourceSize: Qt.size(400, 225); asynchronous: true
+                                    // a little window in the look's own colours
+                                    Rectangle {
+                                        x: 14; y: 22; width: 104; height: 62; radius: 6
+                                        color: look.dark ? "#0d1428" : "#f6f4f0"
+                                        Rectangle { x: 9; y: 10; width: 40; height: 7; radius: 3.5; color: look.modelData.accent }
+                                        Rectangle { x: 9; y: 25; width: 82; height: 5; radius: 2.5; color: look.dark ? "#3a4568" : "#cfcbc3" }
+                                        Rectangle { x: 9; y: 36; width: 64; height: 5; radius: 2.5; color: look.dark ? "#2b3556" : "#dedad2" }
+                                    }
+                                }
+                                Label { x: 12; y: 118; width: parent.width - (look.modelData.id.startsWith("custom-") ? 84 : 46); elide: Text.ElideRight; textFormat: Text.PlainText; text: look.modelData.name; font.pixelSize: 13; font.weight: look.current ? Font.DemiBold : Font.Normal }
+                                Rectangle { anchors.right: parent.right; anchors.rightMargin: 12; y: 119; width: 16; height: 16; radius: 8; color: look.modelData.accent }
+                                MouseArea { id: lookArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: app.setTheme(look.modelData) }
+                                Label {
+                                    visible: look.modelData.id.startsWith("custom-")
+                                    anchors.right: parent.right; anchors.rightMargin: 38; y: 119
+                                    text: "Edit"; font.pixelSize: 12
+                                    color: editArea.containsMouse || activeFocus ? app.accent : app.subtext
+                                    activeFocusOnTab: visible
+                                    Keys.onReturnPressed: app.go("theme", look.modelData.id)
+                                    Keys.onSpacePressed: app.go("theme", look.modelData.id)
+                                    MouseArea { id: editArea; anchors.fill: parent; anchors.margins: -8; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: app.go("theme", look.modelData.id) }
+                                }
+                            }
+                        }
+                        // starts from the way things look now
+                        Rectangle {
+                            width: 208; height: 148; radius: 12
+                            color: newArea.containsMouse ? app.cardHover : app.card
+                            border.width: activeFocus ? 2 : 1
+                            border.color: activeFocus || newArea.containsMouse ? app.accent : app.border
+                            activeFocusOnTab: true
+                            Keys.onReturnPressed: app.go("theme")
+                            Keys.onSpacePressed: app.go("theme")
+                            Rectangle {
+                                anchors.horizontalCenter: parent.horizontalCenter; y: 34; width: 44; height: 44; radius: 22
+                                color: Qt.rgba(app.accent.r, app.accent.g, app.accent.b, 0.18)
+                                Rectangle { anchors.centerIn: parent; width: 18; height: 2; radius: 1; color: app.accent }
+                                Rectangle { anchors.centerIn: parent; width: 2; height: 18; radius: 1; color: app.accent }
+                            }
+                            Label { anchors.horizontalCenter: parent.horizontalCenter; y: 92; text: "Make your own"; font.pixelSize: 13; font.weight: Font.DemiBold }
+                            Sub { anchors.horizontalCenter: parent.horizontalCenter; y: 112; text: "Colours, background and light" }
+                            MouseArea { id: newArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: app.go("theme") }
+                        }
+                    }
+                    Heading { text: "Light or dark" }
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 12
@@ -1060,6 +1179,7 @@ QQC2.ApplicationWindow {
                                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: app.setAccent(modelData) }
                             }
                         }
+                        Button { text: "Custom…"; onClicked: app.pickColour(app.accentHex(), c => app.setAccent(c)) }
                     }
 
                     Heading { text: "Background" }
@@ -1076,15 +1196,16 @@ QQC2.ApplicationWindow {
                                 border.color: wpArea.containsMouse ? app.accent : app.border
                                 border.width: wpArea.containsMouse ? 2 : 1
                                 Image { anchors.fill: parent; anchors.margins: 2; source: "file://" + modelData; fillMode: Image.PreserveAspectCrop; sourceSize: Qt.size(352, 200); asynchronous: true }
-                                MouseArea { id: wpArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: sh.run("wallpaper-set " + app.q(modelData)) }
+                                MouseArea { id: wpArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: sh.run("wallpaper-set " + app.q(modelData), () => app.refresh("start")) }
                             }
                         }
                     }
                     Setting { icon: "preferences-desktop-wallpaper"; title: "Browse for a picture"; subtitle: "Use any picture as your background"; chevron: true; onClicked: wallpaperDialog.open() }
 
                     Heading { text: "More" }
+                    Setting { icon: "view-app-grid"; title: "Start menu"; subtitle: "Scene, icon size, folders, what it opens on"; chevron: true; onClicked: app.go("start") }
                     Setting { icon: "preferences-desktop-font"; title: "Fonts"; chevron: true; onClicked: app.go("fonts") }
-                    Setting { icon: "preferences-desktop-icons"; title: "Icons"; chevron: true; onClicked: app.go("icons") }
+                    Setting { icon: "preferences-desktop-icons"; title: "Icons"; subtitle: "Colourful, or in the accent colour"; chevron: true; onClicked: app.go("icons") }
                     Setting { icon: "preferences-desktop-effects"; title: "Effects and animations"; subtitle: "Blur, window animations"; chevron: true; onClicked: app.go("effects") }
                     Setting { icon: "preferences-system-windows"; title: "Window behaviour"; subtitle: "Snapping, focus, title bar buttons"; chevron: true; onClicked: app.go("windows") }
                 }
@@ -1451,7 +1572,7 @@ QQC2.ApplicationWindow {
     readonly property var subTitles: ({
         about: "About", display: "Display", sound: "Sound", notifications: "Notifications", power: "Screen and sleep",
         bluetooth: "Bluetooth devices", mouse: "Mouse", touchpad: "Touchpad", keyboard: "Keyboard", printers: "Printers",
-        phone: "Phone link", network: "Network properties", vpn: "VPN", proxy: "Proxy", fonts: "Fonts", icons: "Icons",
+        phone: "Phone link", network: "Network properties", vpn: "VPN", proxy: "Proxy", start: "Start menu", theme: "Your theme", fonts: "Fonts", icons: "Icons",
         effects: "Effects and animations", windows: "Window behaviour", search: "Search", corners: "Hot corners",
         defaults: "Default apps", startup: "Startup apps", you: "Your info", signin: "Sign-in options", users: "Other users",
         firewall: "Firewall", wallet: "Passwords and keys", permissions: "App permissions", datetime: "Date & time",
@@ -1460,7 +1581,7 @@ QQC2.ApplicationWindow {
     readonly property var subComponents: ({
         about: aboutPage, display: displayPage, sound: soundPage, notifications: notifyPage, power: powerPage,
         bluetooth: btPage, mouse: mousePage, touchpad: touchpadPage, keyboard: keyboardPage, printers: printersPage,
-        phone: phonePage, network: networkPage, vpn: vpnPage, proxy: proxyPage, fonts: fontsPage, icons: iconsPage,
+        phone: phonePage, network: networkPage, vpn: vpnPage, proxy: proxyPage, start: startPage, theme: themePage, fonts: fontsPage, icons: iconsPage,
         effects: effectsPage, windows: windowsPage, search: searchPage, corners: cornersPage, defaults: defaultsPage,
         startup: startupPage, you: youPage, signin: signinPage, users: usersPage, firewall: firewallPage,
         wallet: walletPage, permissions: permissionsPage, datetime: datetimePage, language: languagePage, access: accessPage
@@ -1988,6 +2109,246 @@ QQC2.ApplicationWindow {
     }
 
     // ---------------- Personalisation ----------------
+    // Make or change a theme. Nothing on the desktop changes until it is saved.
+    Component {
+        id: themePage
+        Page {
+            id: thp
+            readonly property var old: app.customThemes.find(t => t.id === app.subArg) || null
+            property string scheme: "Twilight"
+            property string accent: "#f2683a"
+            property string scene: "mountains"
+            property string time: "sunset"
+            property string image: ""
+            property string error: ""
+            property bool saving: false
+            readonly property bool dark: scheme === "Twilight"
+            readonly property string file: scene === "picture" ? image : app.sceneFile(scene, time)
+            // opened by a link, the page can be here before the current look is known
+            property bool filled: false
+            readonly property bool known: app.start.scene !== undefined && app.theme.scheme !== undefined && (app.subArg === "" || old !== null)
+            onKnownChanged: fill()
+            Component.onCompleted: { fill(); thName.forceActiveFocus(); }
+            function fill() {
+                if (filled || !known) return;
+                filled = true;
+                const from = old || { name: "", scheme: app.theme.scheme || "Twilight", accent: app.accentHex(), scene: app.start.scene || "picture", time: app.start.skyTime || "auto", wall: app.start.image || app.themes[0].wall };
+                scheme = from.scheme === "TwilightLight" ? "TwilightLight" : "Twilight";
+                accent = from.accent; scene = from.scene; time = from.time;
+                if (from.scene === "picture") image = from.wall;
+                thName.text = from.name;
+            }
+            function save() {
+                if (saving) return;
+                saving = true; error = "";
+                const name = thName.text.trim() || "My theme";
+                const look = { name: name, scheme: scheme, accent: accent, scene: scene, time: time };
+                sh.run("theme-save " + [old ? old.id : "", name, scheme, app.hexRgb(accent), scene === "picture" ? image : scene, time].map(app.q).join(" "), id => {
+                    saving = false;
+                    if (!/^custom-[0-9]+$/.test(id)) { error = "The theme couldn't be saved. Check that the picture still exists."; return; }
+                    look.id = id;
+                    look.wall = scene === "picture" ? image : app.sceneFile(scene, time);
+                    app.setTheme(look);
+                    app.refresh("start");
+                    app.sub = "";
+                });
+            }
+            // what it will look like: desktop, a window and the dock
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 270
+                radius: 10
+                color: app.card
+                clip: true
+                Image { anchors.fill: parent; anchors.margins: 1; source: thp.file ? app.fileUrl(thp.file) : ""; fillMode: Image.PreserveAspectCrop; sourceSize.width: 1000; asynchronous: true }
+                Rectangle {
+                    anchors.centerIn: parent; anchors.verticalCenterOffset: -14
+                    width: 330; height: 164; radius: 9
+                    color: thp.dark ? "#0d1428" : "#f6f4f0"
+                    border.color: Qt.rgba(0.5, 0.5, 0.5, 0.3)
+                    readonly property color ink: thp.dark ? "#f1eee6" : "#1b1b1f"
+                    id: win
+                    Label { x: 18; y: 14; width: 290; elide: Text.ElideRight; textFormat: Text.PlainText; text: thName.text.trim() || "My theme"; color: win.ink; font.pixelSize: 14; font.weight: Font.DemiBold }
+                    Rectangle { x: 18; y: 46; width: 200; height: 7; radius: 3.5; color: win.ink; opacity: 0.35 }
+                    Rectangle { x: 18; y: 62; width: 256; height: 7; radius: 3.5; color: win.ink; opacity: 0.2 }
+                    Rectangle { x: 18; y: 86; width: 294; height: 26; radius: 6; color: thp.accent; opacity: 0.22 }
+                    Rectangle { x: 26; y: 96; width: 120; height: 7; radius: 3.5; color: thp.accent }
+                    Rectangle { x: 18; y: 124; width: 78; height: 26; radius: 6; color: thp.accent
+                        Rectangle { anchors.centerIn: parent; width: 40; height: 6; radius: 3; color: app.inkOn(thp.accent) } }
+                    Rectangle { x: 104; y: 124; width: 78; height: 26; radius: 6; color: "transparent"; border.color: win.ink; opacity: 0.35 }
+                }
+                Rectangle {
+                    anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 10 }
+                    width: 172; height: 30; radius: 9
+                    color: thp.dark ? "#0d1428" : "#f6f4f0"
+                    Row {
+                        anchors.centerIn: parent; spacing: 12
+                        Repeater { model: 5; Rectangle { required property int index; width: 18; height: 18; radius: 5; color: index === 0 ? thp.accent : win.ink; opacity: index === 0 ? 1 : 0.25 } }
+                    }
+                }
+            }
+            Setting {
+                icon: "document-edit"; title: "Name"
+                Field { id: thName; Layout.preferredWidth: 280; maximumLength: 40; placeholderText: "My theme"; onAccepted: thp.save() }
+            }
+            Setting {
+                icon: "weather-clear-night"; title: "Light or dark"
+                Choice { text: "Dark"; selected: thp.dark; onClicked: thp.scheme = "Twilight" }
+                Choice { text: "Light"; selected: !thp.dark; onClicked: thp.scheme = "TwilightLight" }
+            }
+            Setting {
+                icon: "preferences-desktop-color"; title: "Accent colour"
+                Repeater {
+                    id: swatches
+                    model: ["#f2683a", "#f3b651", "#6c8cff", "#5eb7d0", "#5fd39b", "#a46bff", "#ff6b81"]
+                    delegate: Rectangle {
+                        required property string modelData
+                        width: 26; height: 26; radius: 13
+                        color: modelData
+                        border.width: 2
+                        border.color: thp.accent === modelData || activeFocus ? app.textColor : "transparent"
+                        activeFocusOnTab: true
+                        Keys.onSpacePressed: thp.accent = modelData
+                        Keys.onReturnPressed: thp.accent = modelData
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: thp.accent = modelData }
+                    }
+                }
+                Rectangle { visible: swatches.model.indexOf(thp.accent) < 0; width: 26; height: 26; radius: 13; color: thp.accent; border.width: 2; border.color: app.textColor }
+                Button { text: "Custom…"; onClicked: app.pickColour(thp.accent, c => thp.accent = c) }
+            }
+            Heading { text: "Background" }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 10
+                Repeater {
+                    model: [["mountains", "Mountains"], ["dunes", "Dunes"], ["ocean", "Ocean"], ["forest", "Forest"], ["city", "City"], ["picture", "Your picture…"]]
+                    delegate: Rectangle {
+                        id: bgc
+                        required property var modelData
+                        readonly property bool on: thp.scene === modelData[0]
+                        function choose() { if (modelData[0] === "picture") app.pickPicture(p => { thp.image = p; thp.scene = "picture"; }); else thp.scene = modelData[0]; }
+                        width: 150; height: 112; radius: 10
+                        color: app.card
+                        border.width: on || activeFocus ? 2 : 1
+                        border.color: on ? app.accent : activeFocus ? app.textColor : bgArea.containsMouse ? app.subtext : app.border
+                        activeFocusOnTab: true
+                        Keys.onSpacePressed: choose()
+                        Keys.onReturnPressed: choose()
+                        Image {
+                            x: 5; y: 5; width: parent.width - 10; height: 76
+                            source: bgc.modelData[0] !== "picture" ? app.fileUrl(app.sceneFile(bgc.modelData[0], thp.time)) : thp.image ? app.fileUrl(thp.image) : ""
+                            fillMode: Image.PreserveAspectCrop; sourceSize.width: 300; asynchronous: true
+                        }
+                        Kirigami.Icon { visible: bgc.modelData[0] === "picture" && !thp.image; x: (parent.width - width) / 2; y: 29; width: 28; height: 28; source: "preferences-desktop-wallpaper"; isMask: true; color: app.subtext }
+                        Label { anchors.horizontalCenter: parent.horizontalCenter; y: 87; text: bgc.modelData[1]; font.pixelSize: 12; font.weight: bgc.on ? Font.DemiBold : Font.Normal }
+                        MouseArea { id: bgArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: bgc.choose() }
+                    }
+                }
+            }
+            Setting {
+                visible: thp.scene !== "picture"
+                icon: "preferences-system-time"; title: "Time of day"; subtitle: thp.time === "auto" ? "Changes through the day" : ""
+                Repeater {
+                    model: [["auto", "Follow the clock"], ["dawn", "Dawn"], ["day", "Day"], ["sunset", "Sunset"], ["night", "Night"]]
+                    delegate: Choice { required property var modelData; text: modelData[1]; selected: thp.time === modelData[0]; onClicked: thp.time = modelData[0] }
+                }
+            }
+            Label { visible: thp.error !== ""; text: thp.error; color: "#e5484d"; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+            RowLayout {
+                Layout.topMargin: 10
+                spacing: 8
+                Button { text: thp.saving ? "Saving…" : thp.old ? "Save and use" : "Create and use"; primary: true; onClicked: thp.save() }
+                Button { text: "Cancel"; onClicked: app.sub = "" }
+                Item { Layout.fillWidth: true }
+                DangerButton { visible: thp.old !== null; label: "Delete theme"; confirm: "Click again to delete"; onConfirmed: sh.run("theme-delete " + thp.old.id, () => { app.loadThemes(); app.sub = ""; }) }
+            }
+        }
+    }
+    Component {
+        id: startPage
+        Page {
+            id: stp
+            readonly property string scene: app.start.scene || "mountains"
+            readonly property string sky: app.start.skyTime || "auto"
+            readonly property var places: String(app.start.places || "").split(",").filter(p => p)
+            Component.onCompleted: app.refresh("start")
+            // the background as the menu shows it
+            Item {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 190
+                clip: true
+                Image {
+                    source: app.fileUrl(stp.scene !== "picture" ? app.sceneFile(stp.scene, stp.sky) : app.start.image || app.themes[0].wall)
+                    fillMode: Image.PreserveAspectCrop
+                    width: parent.width
+                    height: Math.max(parent.height, status === Image.Ready ? width * implicitHeight / Math.max(1, implicitWidth) : 0)
+                    y: (parent.height - height) * (stp.scene === "picture" ? 0.3 : 0.55)
+                    sourceSize.width: 1000
+                    asynchronous: true
+                }
+            }
+            Setting {
+                icon: "computer"; title: "Match the desktop background"; subtitle: "The start menu, desktop and lock screen share one background"
+                Toggle {
+                    on: app.start.match !== "false"
+                    onToggled: (v) => {
+                        app.setStart("match", v);
+                        if (v) app.setBackground(stp.scene === "picture" && app.start.image ? app.start.image : stp.scene);
+                    }
+                }
+            }
+            Setting {
+                icon: "preferences-desktop-wallpaper"; title: "Your own picture"; subtitle: stp.scene === "picture" ? app.fileName(app.start.image) : "Use any picture instead of a scene"
+                Button { text: "Choose…"; onClicked: app.pickPicture(p => app.setBackground(p)) }
+            }
+            Setting {
+                icon: "preferences-desktop-wallpaper"; title: "Scene"
+                Repeater {
+                    model: [["mountains", "Mountains"], ["dunes", "Dunes"], ["ocean", "Ocean"], ["forest", "Forest"], ["city", "City"]]
+                    delegate: Choice { required property var modelData; text: modelData[1]; selected: stp.scene === modelData[0]; onClicked: app.setBackground(modelData[0]) }
+                }
+            }
+            Setting {
+                icon: "preferences-system-time"; title: "Time of day"
+                Repeater {
+                    model: [["auto", "Follow the clock"], ["dawn", "Dawn"], ["day", "Day"], ["sunset", "Sunset"], ["night", "Night"]]
+                    delegate: Choice { required property var modelData; text: modelData[1]; selected: stp.sky === modelData[0]; onClicked: { app.start = Object.assign({}, app.start, { skyTime: modelData[0] }); if (stp.scene === "picture") app.setStart("skyTime", modelData[0]); else sh.run("background " + stp.scene + " " + modelData[0]); } }
+                }
+            }
+            Setting {
+                icon: "view-app-grid"; title: "App icon size"
+                Repeater {
+                    model: [["small", "Small"], ["medium", "Medium"], ["large", "Large"]]
+                    delegate: Choice { required property var modelData; text: modelData[1]; selected: (app.start.iconSize || "medium") === modelData[0]; onClicked: app.setStart("iconSize", modelData[0]) }
+                }
+            }
+            Setting {
+                icon: "go-home"; title: "Opens on"
+                Repeater {
+                    model: [["favourites", "Favourites"], ["all", "All apps"], ["recent", "Recent"]]
+                    delegate: Choice { required property var modelData; text: modelData[1]; selected: (app.start.firstTab || "favourites") === modelData[0]; onClicked: app.setStart("firstTab", modelData[0]) }
+                }
+            }
+            Setting {
+                icon: "user-identity"; title: "Greeting"; subtitle: "Good morning, with your first name"
+                Toggle { on: app.start.greeting !== "false"; onToggled: (v) => app.setStart("greeting", v) }
+            }
+            Heading { text: "Folders in the menu" }
+            Repeater {
+                model: [["home", "Home"], ["documents", "Documents"], ["downloads", "Downloads"], ["pictures", "Pictures"], ["music", "Music"], ["videos", "Videos"]]
+                delegate: Setting {
+                    required property var modelData
+                    title: modelData[1]
+                    Toggle {
+                        on: stp.places.includes(modelData[0])
+                        onToggled: (v) => app.setStart("places", v ? stp.places.concat([modelData[0]]).join(",") : stp.places.filter(p => p !== modelData[0]).join(","))
+                    }
+                }
+            }
+            Note { text: "Drag favourites in the menu to rearrange them, and right-click an app for more." }
+        }
+    }
+
     Component {
         id: fontsPage
         SubPage {
@@ -2030,7 +2391,7 @@ QQC2.ApplicationWindow {
                 delegate: Setting {
                     required property var modelData
                     icon: "preferences-desktop-icons"; title: modelData.name
-                    subtitle: modelData.id === "TwilightOS" ? "TwilightOS icons (follow the accent colour)" : ""
+                    subtitle: modelData.id === "TwilightOS" ? "Every app in the accent colour" : modelData.id === "TwilightOS-Colour" ? "Every app in a colour of its own" : ""
                     chevron: modelData.id !== ic.d.current
                     Kirigami.Icon { visible: modelData.id === ic.d.current; source: "checkmark"; isMask: true; color: app.accent; Layout.preferredWidth: 18; Layout.preferredHeight: 18 }
                     onClicked: if (modelData.id !== ic.d.current) ic.set("theme", [modelData.id])
@@ -2474,10 +2835,29 @@ QQC2.ApplicationWindow {
     Shortcut { sequences: ["Escape", "Alt+Left"]; enabled: app.sub !== "" && app.undoDisplay === null; onActivated: app.sub = "" }
     Shortcut { sequence: "Escape"; enabled: app.undoDisplay !== null; onActivated: app.revertDisplay() }
 
+    // one dialog each for colours and pictures; whoever opens it says what to do with the answer
+    property var colourDone: null
+    function pickColour(from, done) { colourDone = done; accentDialog.selectedColor = from; accentDialog.open(); }
+    property var pictureDone: null
+    function pickPicture(done) { pictureDone = done; startPicture.open(); }
+    Dialogs.ColorDialog {
+        id: accentDialog
+        title: "Accent colour"
+        onAccepted: app.colourDone("#" + [selectedColor.r, selectedColor.g, selectedColor.b].map(v => Math.round(v * 255).toString(16).padStart(2, "0")).join(""))
+    }
+    Dialogs.FileDialog {
+        id: startPicture
+        title: "Choose a picture"
+        currentFolder: StandardPaths.writableLocation(StandardPaths.PicturesLocation)
+        nameFilters: ["Pictures (*.jpg *.jpeg *.png *.webp)"]
+        onAccepted: app.pictureDone(app.fileOf(selectedFile))
+    }
     Dialogs.FileDialog {
         id: wallpaperDialog
+        title: "Choose a background"
+        currentFolder: StandardPaths.writableLocation(StandardPaths.PicturesLocation)
         nameFilters: ["Pictures (*.jpg *.jpeg *.png *.webp)"]
-        onAccepted: sh.run("wallpaper-set " + app.q(app.fileOf(selectedFile)), () => app.refresh("wall"))
+        onAccepted: sh.run("wallpaper-set " + app.q(app.fileOf(selectedFile)), () => { app.refresh("wall"); app.refresh("start"); })
     }
 
     // toast
