@@ -1,22 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
-  <style id="current-color-scheme">.ColorScheme-Highlight{color:#f2683a;}.ColorScheme-Text{color:#f1eee6;}</style>
+  
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+    <linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="24" y1="3" x2="24" y2="45">
       <stop offset="0" stop-color="#1d2a4d"/><stop offset="1" stop-color="#0d1428"/>
     </linearGradient>
-    <linearGradient id="sheen" gradientUnits="userSpaceOnUse" x1="12" y1="12" x2="36" y2="36">
-      <stop offset="0" stop-color="#fff" stop-opacity=".38"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/>
-    </linearGradient>
-    <linearGradient id="hl" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#fff" stop-opacity=".14"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/>
-    </linearGradient>
   </defs>
-  <rect x="3" y="4" width="42" height="42" rx="11" fill="#000" opacity=".25"/>
-  <rect x="3" y="3" width="42" height="42" rx="11" fill="url(#bg)"/>
-  <rect x="3" y="3" width="42" height="42" rx="11" fill="url(#hl)"/>
-  <rect x="3.5" y="3.5" width="41" height="41" rx="10.5" fill="none" stroke="#fff" stroke-opacity=".10"/>
-  <rect stroke="none" x="13" y="13" width="10" height="10" rx="3.2" fill="#f58a5c"/>
-         <circle stroke="none" cx="30" cy="18" r="4" fill="#f7c86a"/>
-         <rect stroke="none" x="13" y="25" width="10" height="10" rx="3.2" fill="#f2683a"/>
-         <rect stroke="none" x="25" y="25" width="10" height="10" rx="3.2" fill="#f3b651"/>
+  <path fill="#000" fill-opacity=".18" transform="translate(0 1)" d="M17 3h14c5.6 0 8.5.9 10.8 3.2S45 11.4 45 17v14c0 5.6-.9 8.5-3.2 10.8S36.6 45 31 45H17c-5.6 0-8.5-.9-10.8-3.2S3 36.6 3 31V17c0-5.6.9-8.5 3.2-10.8S11.4 3 17 3z"/>
+  <path fill="url(#bg)" d="M17 3h14c5.6 0 8.5.9 10.8 3.2S45 11.4 45 17v14c0 5.6-.9 8.5-3.2 10.8S36.6 45 31 45H17c-5.6 0-8.5-.9-10.8-3.2S3 36.6 3 31V17c0-5.6.9-8.5 3.2-10.8S11.4 3 17 3z"/>
+  <path fill="none" stroke="#fff" stroke-opacity=".12" stroke-width=".8" transform="translate(.46 .46) scale(.981)" d="M17 3h14c5.6 0 8.5.9 10.8 3.2S45 11.4 45 17v14c0 5.6-.9 8.5-3.2 10.8S36.6 45 31 45H17c-5.6 0-8.5-.9-10.8-3.2S3 36.6 3 31V17c0-5.6.9-8.5 3.2-10.8S11.4 3 17 3z"/>
+  <rect x="13" y="13" width="10" height="10" rx="3.2" fill="#f58a5c"/>
+         <circle cx="30" cy="18" r="4" fill="#f7c86a"/>
+         <rect x="13" y="25" width="10" height="10" rx="3.2" fill="#f2683a"/>
+         <rect x="25" y="25" width="10" height="10" rx="3.2" fill="#f3b651"/>
 </svg>

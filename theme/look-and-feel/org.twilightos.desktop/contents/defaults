@@ -6,7 +6,7 @@ ColorScheme=Twilight
 AccentColor=242,104,58
 
 [kdeglobals][Icons]
-Theme=TwilightOS
+Theme=TwilightOS-Colour
 
 [plasmarc][Theme]
 name=default

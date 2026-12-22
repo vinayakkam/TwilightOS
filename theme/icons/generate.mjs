@@ -1,9 +1,10 @@
 // TwilightOS icon theme generator.
 //
-//   node theme/icons/generate.mjs        -> writes theme/icons/TwilightOS/
+//   node theme/icons/generate.mjs        -> writes theme/icons/TwilightOS/ (accent colour)
+//                                           and theme/icons/TwilightOS-Colour/ (own colours)
 //
 // One design language for every icon:
-//   apps     navy rounded tile, soft top highlight, glyph in a Twilight gradient
+//   apps     one squircle tile, one solid glyph (see "app tiles" below)
 //   places   amber folder with a navy emblem
 //   actions  2px-stroke symbolic glyphs that follow the colour scheme (currentColor)
 // Unlisted icons fall back to Breeze Dark (see index.theme).
@@ -21,157 +22,151 @@ const C = {
   text: "#f1eee6",
 };
 
-// glyph gradients per app (from -> to)
-const G = {
-  warm:   [C.amber, C.orange],
-  ember:  [C.orange, C.ember],
-  sky:    [C.teal, C.blue],
-  dusk:   [C.blue, C.violet],
-  meadow: [C.green, C.teal],
-  rose:   [C.pink, C.orange],
-};
-
 const files = new Map();
 const put = (rel, svg) => files.set(rel, svg.trim() + "\n");
 
 // ---------------------------------------------------------------- app tiles
-// The glyph is drawn in the system accent colour: KDE recolours anything with the
-// "ColorScheme-Highlight" class from the current colour scheme, so changing the
-// accent in Settings recolours every app tile and folder. The default below is
-// only used outside KDE. A white sheen on top keeps the old gradient depth.
-const ACCENT_STYLE = `<style id="current-color-scheme">.ColorScheme-Highlight{color:${C.orange};}.ColorScheme-Text{color:${C.text};}</style>`;
-function tile(id, grad, glyph, brand = false) {
+// Rules that keep the set even: one squircle tile, glyphs inside a 24 px live area (12..36)
+// centred on 24, solid shapes first, strokes 2.8 wide with round ends, one lighter tone
+// (55 %) for secondary parts, and cut-outs that show the tile itself. No bevels, no shadows
+// on the glyph.
+//
+// Two sets come out of it:
+//   TwilightOS          navy tile, glyph in the system accent colour (KDE recolours the
+//                       "ColorScheme-Accent" class from the current colour scheme)
+//   TwilightOS-Colour   a colour of its own for every app, white glyph
+const ACCENT_STYLE = `<style id="current-color-scheme">.ColorScheme-Accent{color:${C.orange};}.ColorScheme-Text{color:${C.text};}</style>`;
+const SQUIRCLE = "M17 3h14c5.6 0 8.5.9 10.8 3.2S45 11.4 45 17v14c0 5.6-.9 8.5-3.2 10.8S36.6 45 31 45H17c-5.6 0-8.5-.9-10.8-3.2S3 36.6 3 31V17c0-5.6.9-8.5 3.2-10.8S11.4 3 17 3z";
+function tile([top, bottom], glyph, tint) {
   return `
 <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
-  ${ACCENT_STYLE}
+  ${tint === "accent" ? ACCENT_STYLE : ""}
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="${C.navyTop}"/><stop offset="1" stop-color="${C.navyBottom}"/>
-    </linearGradient>
-    <linearGradient id="sheen" gradientUnits="userSpaceOnUse" x1="12" y1="12" x2="36" y2="36">
-      <stop offset="0" stop-color="#fff" stop-opacity=".38"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/>
-    </linearGradient>
-    <linearGradient id="hl" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#fff" stop-opacity=".14"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/>
+    <linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="24" y1="3" x2="24" y2="45">
+      <stop offset="0" stop-color="${top}"/><stop offset="1" stop-color="${bottom}"/>
     </linearGradient>
   </defs>
-  <rect x="3" y="4" width="42" height="42" rx="11" fill="#000" opacity=".25"/>
-  <rect x="3" y="3" width="42" height="42" rx="11" fill="url(#bg)"/>
-  <rect x="3" y="3" width="42" height="42" rx="11" fill="url(#hl)"/>
-  <rect x="3.5" y="3.5" width="41" height="41" rx="10.5" fill="none" stroke="#fff" stroke-opacity=".10"/>
-  ${brand ? glyph : `<g class="ColorScheme-Highlight" fill="currentColor" stroke="currentColor">${glyph}</g>
-  <g fill="url(#sheen)" stroke="url(#sheen)">${glyph}</g>`}
+  <path fill="#000" fill-opacity=".18" transform="translate(0 1)" d="${SQUIRCLE}"/>
+  <path fill="url(#bg)" d="${SQUIRCLE}"/>
+  <path fill="none" stroke="#fff" stroke-opacity=".12" stroke-width=".8" transform="translate(.46 .46) scale(.981)" d="${SQUIRCLE}"/>
+  ${tint === "own" ? glyph : `<g ${tint === "accent" ? `class="ColorScheme-Accent" fill="currentColor" stroke="currentColor"` : `fill="#fff" stroke="#fff"`} stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">${glyph}</g>`}
 </svg>`;
 }
 
-// glyphs are drawn in a 48x48 box, roughly inside 13..35
-const S = `stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"`;
+const fill = `stroke="none"`;                               // solid part
+const soft = `stroke="none" opacity=".55"`;                 // secondary solid part
+const line = `fill="none"`;                                 // stroke
+const cut = `stroke="none" fill="url(#bg)"`;                // hole
+const cutLine = `fill="none" stroke="url(#bg)" stroke-width="2.4"`;
 const glyphs = {
   // The TwilightOS / Twilight start mark: three rounded tiles and an orbit dot.
-  mark: `<rect stroke="none" x="13" y="13" width="10" height="10" rx="3.2" fill="#f58a5c"/>
-         <circle stroke="none" cx="30" cy="18" r="4" fill="#f7c86a"/>
-         <rect stroke="none" x="13" y="25" width="10" height="10" rx="3.2" fill="${C.orange}"/>
-         <rect stroke="none" x="25" y="25" width="10" height="10" rx="3.2" fill="${C.amber}"/>`,
-  star: `<path stroke="none" d="M24 11c1.3 7.6 3.9 10.4 13 13-9.1 2.6-11.7 5.4-13 13-1.3-7.6-3.9-10.4-13-13 9.1-2.6 11.7-5.4 13-13z"/>
-         <circle stroke="none" cx="35" cy="14" r="2.2" opacity=".85"/>`,
-  folder: `<path stroke="none" d="M12 16a3 3 0 0 1 3-3h6l3 3h9a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H15a3 3 0 0 1-3-3z"/>
-           <path stroke="none" fill="${C.navyBottom}" opacity=".35" d="M12 20h24v2H12z"/>`,
-  terminal: `<path fill="none" ${S} d="M15 18l6 6-6 6"/><path fill="none" ${S} d="M24 31h9"/>`,
-  bag: `<path stroke="none" d="M14 19h20l-1.6 14.2A3 3 0 0 1 29.4 36H18.6a3 3 0 0 1-3-2.8z"/>
-        <path fill="none" ${S} d="M19.5 19v-2a4.5 4.5 0 0 1 9 0v2"/>`,
+  mark: `<rect x="13" y="13" width="10" height="10" rx="3.2" fill="#f58a5c"/>
+         <circle cx="30" cy="18" r="4" fill="#f7c86a"/>
+         <rect x="13" y="25" width="10" height="10" rx="3.2" fill="${C.orange}"/>
+         <rect x="25" y="25" width="10" height="10" rx="3.2" fill="${C.amber}"/>`,
+  folder: `<path ${soft} d="M12 17.2a3.2 3.2 0 0 1 3.2-3.2h4.7c.9 0 1.7.4 2.3 1l1.8 2h8.8a3.2 3.2 0 0 1 3.2 3.2V26H12z"/>
+           <rect ${fill} x="12" y="20.5" width="24" height="14" rx="3.2"/>`,
+  terminal: `<path ${line} stroke-width="3.2" d="M14.5 17l7 7-7 7M25 31h8.5"/>`,
   gear: (() => {
-    let teeth = "";
-    for (let i = 0; i < 8; i++) teeth += `<rect stroke="none" x="22" y="11" width="4" height="6" rx="1.2" transform="rotate(${i * 45} 24 24)"/>`;
-    return `${teeth}<circle stroke="none" cx="24" cy="24" r="9"/><circle stroke="none" fill="${C.navyBottom}" cx="24" cy="24" r="3.6"/>`;
+    const pt = (r, deg) => { const a = deg * Math.PI / 180; return `${(24 + r * Math.sin(a)).toFixed(2)} ${(24 - r * Math.cos(a)).toFixed(2)}`; };
+    let d = "";
+    for (let i = 0; i < 8; i++) { const a = i * 45; d += `${i ? "L" : "M"}${pt(8.6, a - 14)}L${pt(11.4, a - 8.5)}L${pt(11.4, a + 8.5)}L${pt(8.6, a + 14)}`; }
+    return `<path stroke-width="1.6" d="${d}z"/><circle ${cut} cx="24" cy="24" r="4.1"/>`;
   })(),
-  editor: `<path stroke="none" opacity=".45" d="M14 13h13l7 7v15H14z"/>
-           <path fill="none" ${S} d="M18 22h9M18 27h12M18 32h6"/>
-           <path stroke="none" d="M30.5 25.5l5-5 2.8 2.8-5 5-3.6.8z"/>`,
-  picture: `<rect fill="none" ${S} x="12.5" y="14.5" width="23" height="19" rx="3"/>
-            <path stroke="none" d="M14 31l6.5-7 4.5 4.5 3-3 6 5.5v1.5H14z"/><circle stroke="none" cx="29.5" cy="20.5" r="2.4"/>`,
-  document: `<path fill="none" ${S} d="M16 12.5h11l6 6v17H16z"/><path fill="none" ${S} d="M27 12.5v6h6"/>
-             <path fill="none" ${S} d="M20 25h9M20 30h7"/>`,
-  capture: `<path fill="none" ${S} d="M13 19v-4a2 2 0 0 1 2-2h4M29 13h4a2 2 0 0 1 2 2v4M35 29v4a2 2 0 0 1-2 2h-4M19 35h-4a2 2 0 0 1-2-2v-4"/>
-            <circle stroke="none" cx="24" cy="24" r="4.5"/>`,
-  archive: `<rect stroke="none" x="12" y="13" width="24" height="7" rx="2"/>
-            <path stroke="none" opacity=".75" d="M14 21h20v11a3 3 0 0 1-3 3H17a3 3 0 0 1-3-3z"/>
-            <path fill="none" stroke="${C.navyBottom}" stroke-width="2.4" stroke-linecap="round" d="M21 26h6"/>`,
-  disk: `<circle fill="none" ${S} cx="24" cy="24" r="11"/><path stroke="none" d="M24 13a11 11 0 0 1 11 11H24z"/>
-         <circle stroke="none" cx="24" cy="24" r="2.2"/>`,
-  pulse: `<path fill="none" ${S} d="M11 25h6l3-8 5 15 3.5-10 2 3H37"/>`,
-  phone: `<rect fill="none" ${S} x="17" y="11.5" width="14" height="25" rx="3"/><path fill="none" ${S} d="M22 32.5h4"/>`,
-  calc: `<rect fill="none" ${S} x="15" y="11.5" width="18" height="25" rx="3"/><rect stroke="none" x="18.5" y="15" width="11" height="5" rx="1"/>
-         <g stroke="none"><circle cx="20" cy="25" r="1.6"/><circle cx="24" cy="25" r="1.6"/><circle cx="28" cy="25" r="1.6"/>
-         <circle cx="20" cy="30" r="1.6"/><circle cx="24" cy="30" r="1.6"/><circle cx="28" cy="30" r="1.6"/></g>`,
-  wine: `<path fill="none" ${S} d="M18 12h12l-1 7a5 5 0 0 1-10 0z"/><path fill="none" ${S} d="M24 24v10M19.5 35h9"/>`,
-  help: `<circle fill="none" ${S} cx="24" cy="24" r="11"/><path fill="none" ${S} d="M20.5 21a3.5 3.5 0 1 1 5 3.2c-1 .5-1.5 1.2-1.5 2.3"/><circle stroke="none" cx="24" cy="30.5" r="1.5"/>`,
-  film: `<rect fill="none" ${S} x="12" y="14" width="24" height="20" rx="3.5"/><path stroke="none" d="M21 19.5v9l7.5-4.5z"/>`,
-  play: `<circle fill="none" ${S} cx="24" cy="24" r="11"/><path stroke="none" d="M21 18.8v10.4l8.4-5.2z"/>`,
-  bars: `<path fill="none" stroke-width="4" stroke-linecap="round" d="M15.5 33v-6M24 33V16M32.5 33V22"/>`,
-  info: `<circle fill="none" ${S} cx="24" cy="24" r="11"/><path fill="none" ${S} d="M24 23.5v6"/><circle stroke="none" cx="24" cy="18.7" r="1.7"/>`,
-  note: `<path fill="none" ${S} d="M17 12.5h14a2.5 2.5 0 0 1 2.5 2.5v18a2.5 2.5 0 0 1-2.5 2.5H17a2.5 2.5 0 0 1-2.5-2.5V15a2.5 2.5 0 0 1 2.5-2.5z"/>
-         <path fill="none" ${S} d="M19.5 19h9M19.5 24h9M19.5 29h5"/>`,
-  smile: `<circle fill="none" ${S} cx="24" cy="24" r="11"/><path fill="none" ${S} d="M19 26.5a5.6 5.6 0 0 0 10 0"/>
-          <circle stroke="none" cx="20" cy="20.8" r="1.7"/><circle stroke="none" cx="28" cy="20.8" r="1.7"/>`,
-  list: `<path fill="none" ${S} d="M21 16.5h13M21 24h13M21 31.5h13"/>
-         <g stroke="none"><circle cx="15.3" cy="16.5" r="1.9"/><circle cx="15.3" cy="24" r="1.9"/><circle cx="15.3" cy="31.5" r="1.9"/></g>`,
+  sliders: `<g ${line} opacity=".55"><path d="M13.5 16.5h21M13.5 24h21M13.5 31.5h21"/></g>
+            <g ${fill}><circle cx="29" cy="16.5" r="3.6"/><circle cx="19" cy="24" r="3.6"/><circle cx="27" cy="31.5" r="3.6"/></g>`,
+  bag: `<path ${line} stroke-width="2.4" d="M18.6 19v-.6a5.4 5.4 0 0 1 10.8 0v.6"/>
+        <path ${fill} d="M15 18.6h18a2 2 0 0 1 2 1.8l.9 11a3.4 3.4 0 0 1-3.4 3.7h-17a3.4 3.4 0 0 1-3.4-3.7l.9-11a2 2 0 0 1 2-1.8z"/>
+        <path ${cutLine} d="M19 23a5 5 0 0 0 10 0"/>`,
+  pencil: `<g transform="rotate(45 24 24)"><path ${soft} d="M20.6 13.6a2.6 2.6 0 0 1 2.6-2.6h1.6a2.6 2.6 0 0 1 2.6 2.6v1.6h-6.8z"/>
+           <path ${fill} d="M20.6 17h6.8v13.4l-2.5 5.4a1 1 0 0 1-1.8 0l-2.5-5.4z"/></g>
+           <path ${line} opacity=".55" d="M27 34.6h7.6"/>`,
+  picture: `<rect ${fill} x="12" y="14" width="24" height="20" rx="4.2"/><circle ${cut} cx="29.4" cy="20.2" r="2.3"/>
+            <path ${cut} d="M15.6 30.9l5-6.3a1.2 1.2 0 0 1 1.9 0l3.2 4 1.7-1.9a1.2 1.2 0 0 1 1.8 0l3.4 4.2z"/>`,
+  book: `<path ${fill} d="M23 17.3c-2.5-1.9-5.7-2.7-9.4-2.8a1.6 1.6 0 0 0-1.6 1.6v14.2c0 .9.7 1.6 1.6 1.6 3.7.1 6.9.9 9.4 2.8z"/>
+         <path ${soft} d="M25 17.3c2.5-1.9 5.7-2.7 9.4-2.8a1.6 1.6 0 0 1 1.6 1.6v14.2c0 .9-.7 1.6-1.6 1.6-3.7.1-6.9.9-9.4 2.8z"/>`,
+  capture: `<path ${line} d="M13.4 19v-2.200a3.4 3.4 0 0 1 3.4-3.400H19M29 13.4h2.200a3.4 3.4 0 0 1 3.4 3.400V19M34.6 29v2.200a3.4 3.4 0 0 1-3.4 3.400H29M19 34.6h-2.200a3.4 3.4 0 0 1-3.4-3.400V29"/>
+            <circle ${fill} cx="24" cy="24" r="4.8"/>`,
+  archive: `<rect ${fill} x="12" y="13.5" width="24" height="7" rx="2.4"/>
+            <path ${fill} d="M14 22.300h20v9a3.4 3.4 0 0 1-3.4 3.400H17.400a3.4 3.4 0 0 1-3.4-3.400z"/>
+            <path ${cutLine} d="M21.2 26.700h5.6"/>`,
+  donut: `<circle ${line} opacity=".55" stroke-width="5.6" cx="24" cy="24" r="8.9"/>
+          <path ${line} stroke-width="5.6" stroke-linecap="butt" d="M24 15.100a8.9 8.9 0 0 1 6.3 15.2"/>`,
+  pulse: `<path ${line} stroke-width="3" d="M12.5 25h4.300l3.7-9 6 15.5 3.4-8.7 1.3 2.200h4.3"/>`,
+  phone: `<rect ${fill} x="16" y="11.5" width="16" height="25" rx="3.8"/><rect ${cut} x="18.8" y="14.8" width="10.4" height="15.4" rx="1.4"/><path fill="none" stroke="url(#bg)" stroke-width="1.8" d="M22.8 33.300h2.4"/>`,
+  calc: `<rect ${fill} x="14.5" y="11.5" width="19" height="25" rx="4.2"/><rect ${cut} x="18" y="15" width="12" height="5" rx="1.6"/>
+         <g ${cut}><circle cx="19.6" cy="25" r="1.65"/><circle cx="24" cy="25" r="1.65"/><circle cx="28.4" cy="25" r="1.65"/>
+         <circle cx="19.6" cy="30.6" r="1.65"/><circle cx="24" cy="30.6" r="1.65"/><circle cx="28.4" cy="30.6" r="1.65"/></g>`,
+  wine: `<path ${fill} d="M18.3 11.500h11.400a1.2 1.2 0 0 1 1.2 1.100l.4 5.400a7.3 7.3 0 0 1-14.6 0l.4-5.400a1.2 1.2 0 0 1 1.2-1.100z"/><path ${line} d="M24 26v8.500M19.2 35h9.6"/>`,
+  help: `<path ${line} stroke-width="3.4" d="M18.8 19a5.2 5.2 0 1 1 7.7 4.500c-1.7 1-2.5 2-2.5 3.9"/><circle ${fill} cx="24" cy="33.6" r="2.2"/>`,
+  play: `<path stroke-width="3.4" d="M19 15.800v16.400L33 24z"/>`,
+  disc: `<circle ${fill} cx="24" cy="24" r="12"/><path ${cut} d="M21 18.900v10.200c0 .8.9 1.3 1.6.9l8-5.100a1.1 1.1 0 0 0 0-1.800l-8-5.100c-.7-.4-1.6.1-1.6.9z"/>`,
+  bars: `<g ${fill}><rect opacity=".55" x="12.5" y="25" width="6" height="10" rx="2"/><rect x="21" y="13" width="6" height="22" rx="2"/><rect opacity=".55" x="29.5" y="19" width="6" height="16" rx="2"/></g>`,
+  chip: `<path ${line} stroke-width="2.4" opacity=".55" d="M20 12.200v4M28 12.200v4M20 31.800v4M28 31.800v4M12.2 20h4M12.2 28h4M31.8 20h4M31.8 28h4"/>
+         <rect ${fill} x="15.5" y="15.5" width="17" height="17" rx="3.8"/><rect ${cut} x="20.3" y="20.3" width="7.4" height="7.4" rx="1.8"/>`,
+  note: `<rect ${fill} x="14.5" y="12" width="19" height="24" rx="4"/><path ${cutLine} d="M19.3 18.800h9.400M19.3 24h9.400M19.3 29.200h5"/>`,
+  smile: `<circle ${fill} cx="24" cy="24" r="12"/><g ${cut}><circle cx="19.7" cy="21" r="1.8"/><circle cx="28.3" cy="21" r="1.8"/></g><path ${cutLine} d="M18.6 26.800a6 6 0 0 0 10.8 0"/>`,
+  list: `<path ${line} d="M21.5 16.500h13M21.5 24h13M21.5 31.500h13"/>
+         <g ${soft}><circle cx="15" cy="16.5" r="2.3"/><circle cx="15" cy="24" r="2.3"/><circle cx="15" cy="31.5" r="2.3"/></g>`,
 };
 
 const apps = [
-  // [names...], gradient, glyph
-  [["twilightos-start", "start-here", "start-here-kde", "start-here-kde-plasma", "distributor-logo"], "warm", "mark"],
-  [["org.twilightos.settings", "twilightos-settings"], "warm", "gear"],
-  [["system-file-manager", "org.kde.dolphin"], "warm", "folder"],
-  [["utilities-terminal", "org.kde.konsole", "konsole"], "sky", "terminal"],
-  [["org.kde.discover", "plasmadiscover", "system-software-install"], "ember", "bag"],
-  [["systemsettings", "preferences-system", "org.kde.systemsettings"], "dusk", "gear"],
-  [["accessories-text-editor", "org.kde.kate", "kate"], "meadow", "editor"],
-  [["org.kde.gwenview", "gwenview", "image-viewer"], "rose", "picture"],
-  [["org.kde.okular", "okular", "document-viewer"], "ember", "document"],
-  [["org.kde.spectacle", "spectacle", "applets-screenshooter"], "sky", "capture"],
-  [["org.kde.ark", "ark", "utilities-file-archiver"], "warm", "archive"],
-  [["org.kde.partitionmanager", "partitionmanager", "drive-harddisk"], "dusk", "disk"],
-  [["org.kde.plasma-systemmonitor", "utilities-system-monitor", "ksysguard"], "meadow", "pulse"],
-  [["org.kde.kdeconnect.app", "kdeconnect", "smartphone"], "sky", "phone"],
-  [["accessories-calculator", "org.kde.kcalc"], "dusk", "calc"],
-  [["wine", "wine-winecfg"], "ember", "wine"],
-  [["help-browser", "help-about"], "sky", "help"],
-  [["haruna", "org.kde.haruna"], "rose", "film"],
-  [["mpv"], "dusk", "play"],
-  [["htop"], "meadow", "bars"],
-  [["hwinfo", "org.kde.kinfocenter"], "sky", "info"],
-  [["kwrite", "org.kde.kwrite"], "meadow", "note"],
-  [["preferences-desktop-emoticons"], "warm", "smile"],
-  [["kmenuedit"], "dusk", "list"],
+  // [names...], own colours (top, bottom), glyph
+  [["twilightos-start", "start-here", "start-here-kde", "start-here-kde-plasma", "distributor-logo"], null, "mark"],
+  [["org.twilightos.settings", "twilightos-settings"], ["#8b96bd", "#57628c"], "gear"],
+  [["system-file-manager", "org.kde.dolphin"], ["#ffb94d", "#f0852c"], "folder"],
+  [["utilities-terminal", "org.kde.konsole", "konsole"], ["#3c4870", "#1b2341"], "terminal"],
+  [["org.kde.discover", "plasmadiscover", "system-software-install"], ["#ff7f62", "#de435b"], "bag"],
+  [["systemsettings", "preferences-system", "org.kde.systemsettings"], ["#7d8b99", "#4e5b69"], "sliders"],
+  [["accessories-text-editor", "org.kde.kate", "kate"], ["#5ba3ff", "#3364e0"], "pencil"],
+  [["org.kde.gwenview", "gwenview", "image-viewer"], ["#c981ea", "#8749cd"], "picture"],
+  [["org.kde.okular", "okular", "document-viewer"], ["#f0645f", "#c43048"], "book"],
+  [["org.kde.spectacle", "spectacle", "applets-screenshooter"], ["#48c4d9", "#2183b9"], "capture"],
+  [["org.kde.ark", "ark", "utilities-file-archiver"], ["#c39065", "#8b5b3d"], "archive"],
+  [["org.kde.partitionmanager", "partitionmanager", "drive-harddisk"], ["#7f87f3", "#4e44ca"], "donut"],
+  [["org.kde.plasma-systemmonitor", "utilities-system-monitor", "ksysguard"], ["#38c99d", "#178f7f"], "pulse"],
+  [["org.kde.kdeconnect.app", "kdeconnect", "smartphone"], ["#52b2fb", "#2a72de"], "phone"],
+  [["accessories-calculator", "org.kde.kcalc"], ["#ff9b50", "#e4602d"], "calc"],
+  [["wine", "wine-winecfg"], ["#b94d6e", "#782140"], "wine"],
+  [["help-browser", "help-about"], ["#5ab0f5", "#306dd2"], "help"],
+  [["haruna", "org.kde.haruna"], ["#a871f1", "#6735ca"], "play"],
+  [["mpv"], ["#6f61da", "#3d2e97"], "disc"],
+  [["htop"], ["#80c95e", "#3b8f4c"], "bars"],
+  [["hwinfo", "org.kde.kinfocenter"], ["#42bfb6", "#208394"], "chip"],
+  [["kwrite", "org.kde.kwrite"], ["#ffc94f", "#ee9a29"], "note"],
+  [["preferences-desktop-emoticons"], ["#ffc845", "#f6922f"], "smile"],
+  [["kmenuedit"], ["#828eb8", "#505b86"], "list"],
 ];
-for (const [names, grad, glyph] of apps) {
-  // the TwilightOS mark keeps its brand colours; every other glyph follows the accent
-  const svg = tile(names[0], grad, glyphs[glyph], glyph === "mark");
-  for (const n of names) put(`scalable/apps/${n}.svg`, svg);
+const colour = new Map();
+for (const [names, own, glyph] of apps) {
+  // the TwilightOS mark keeps its brand colours in both sets
+  const svg = tile([C.navyTop, C.navyBottom], glyphs[glyph], own ? "accent" : "own");
+  for (const n of names) {
+    put(`scalable/apps/${n}.svg`, svg);
+    if (own) colour.set(`scalable/apps/${n}.svg`, tile(own, glyphs[glyph], "white").trim() + "\n");
+  }
 }
 
 // ---------------------------------------------------------------- places
 // Folder body in the accent colour (back panel darkened, front lightened).
-function folder(emblem) {
-  const body = (d) => `<path class="ColorScheme-Highlight" fill="currentColor" d="${d}"/>`;
-  const back = "M4 11a3 3 0 0 1 3-3h11l4 4h19a3 3 0 0 1 3 3v24a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3z";
-  const front = "M4 19a3 3 0 0 1 3-3h34a3 3 0 0 1 3 3v20a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3z";
+function folder(emblem, own) {
+  const body = (d) => own ? `<path fill="#f79a35" d="${d}"/>` : `<path class="ColorScheme-Accent" fill="currentColor" d="${d}"/>`;
+  const back = "M4 12a4 4 0 0 1 4-4h9.2a4 4 0 0 1 2.8 1.2L22.8 12H40a4 4 0 0 1 4 4v14H4z";
+  const front = "M4 20.5a4 4 0 0 1 4-4h32a4 4 0 0 1 4 4V37a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z";
   return `
 <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
   ${ACCENT_STYLE}
   <defs>
     <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#000" stop-opacity=".18"/><stop offset="1" stop-color="#000" stop-opacity=".38"/>
+      <stop offset="0" stop-color="#000" stop-opacity=".22"/><stop offset="1" stop-color="#000" stop-opacity=".34"/>
     </linearGradient>
     <linearGradient id="lift" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#fff" stop-opacity=".42"/><stop offset="1" stop-color="#fff" stop-opacity=".12"/>
+      <stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
     </linearGradient>
   </defs>
   ${body(back)}<path fill="url(#shade)" d="${back}"/>
-  <path fill="#fff" opacity=".9" d="M7 15h34v6H7z"/>
   ${body(front)}<path fill="url(#lift)" d="${front}"/>
-  <path fill="#fff" opacity=".25" d="M4 19a3 3 0 0 1 3-3h34a3 3 0 0 1 3 3v1H4z"/>
-  <g fill="none" stroke="${C.navyBottom}" stroke-opacity=".72" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${emblem}</g>
+  <g fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${emblem}</g>
 </svg>`;
 }
 const emblems = {
@@ -180,7 +175,7 @@ const emblems = {
   download: `<path d="M24 23v11M19.5 29.5L24 34l4.5-4.5"/>`,
   pictures: `<path d="M18 35l4.5-5 3 3 2-2 3.5 4"/><circle cx="28" cy="25.5" r="1.6"/>`,
   music: `<path d="M22 33.5V24l7-1.5v9"/><circle cx="20.5" cy="33.5" r="1.8"/><circle cx="27.5" cy="31.5" r="1.8"/>`,
-  videos: `<path d="M21.5 24.5v9l7.5-4.5z" fill="${C.navyBottom}" fill-opacity=".72"/>`,
+  videos: `<path d="M21.5 24.5v9l7.5-4.5z" fill="#fff"/>`,
   home: `<path d="M18 30l6-5.5 6 5.5M20 28.5V35h8v-6.5"/>`,
   desktop: `<rect x="17.5" y="23.5" width="13" height="9" rx="1.5"/><path d="M22 36h4"/>`,
   remote: `<circle cx="24" cy="29" r="5.5"/><path d="M18.5 29h11M24 23.5c2 2 2 9 0 11M24 23.5c-2 2-2 9 0 11"/>`,
@@ -201,8 +196,10 @@ const places = {
   public: ["folder-publicshare", "folder-public"],
 };
 for (const [emblem, names] of Object.entries(places)) {
-  const svg = folder(emblems[emblem]);
-  for (const n of names) put(`scalable/places/${n}.svg`, svg);
+  for (const n of names) {
+    put(`scalable/places/${n}.svg`, folder(emblems[emblem]));
+    colour.set(`scalable/places/${n}.svg`, folder(emblems[emblem], true).trim() + "\n");
+  }
 }
 put("scalable/places/user-trash.svg", `
 <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
@@ -379,7 +376,7 @@ for (const [n, body] of Object.entries(actions)) put(`symbolic/actions/${n}-symb
 // ---------------------------------------------------------------- index.theme
 put("index.theme", `
 [Icon Theme]
-Name=TwilightOS
+Name=TwilightOS Accent
 Comment=TwilightOS Twilight icons (original artwork). Everything else comes from Breeze Dark.
 Inherits=breeze-dark,breeze,hicolor
 Example=folder
@@ -423,10 +420,19 @@ Context=Categories
 Type=Scalable
 `);
 
-rmSync(OUT, { recursive: true, force: true });
-for (const [rel, svg] of files) {
-  const p = join(OUT, rel);
-  mkdirSync(dirname(p), { recursive: true });
-  writeFileSync(p, svg);
+// The colourful set is complete, not just the apps: when a name is missing KDE first shortens it
+// ("preferences-system-time" -> "preferences-system") and would find an app tile that way.
+for (const [rel, svg] of files) if (!colour.has(rel)) colour.set(rel, svg);
+colour.set("index.theme", files.get("index.theme")
+  .replace(/^Name=.*$/m, "Name=TwilightOS Colour")
+  .replace(/^Comment=.*$/m, "Comment=TwilightOS icons with a colour of their own for every app (original artwork)"));
+
+for (const [dir, set] of [[OUT, files], [OUT + "-Colour", colour]]) {
+  rmSync(dir, { recursive: true, force: true });
+  for (const [rel, svg] of set) {
+    const p = join(dir, rel);
+    mkdirSync(dirname(p), { recursive: true });
+    writeFileSync(p, svg);
+  }
+  console.log(`TwilightOS icons: ${set.size} files -> ${dir}`);
 }
-console.log(`TwilightOS icons: ${files.size} files -> ${OUT}`);
