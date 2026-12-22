@@ -2,7 +2,7 @@
     TwilightOS "Dusk" launcher.
       Left  - the "now" panel: clock, search, recent items, you, lock/settings/power.
       Right - the app shelf: Favourites / All apps tabs
-              over a grid of app bubbles; search results replace the shelf.
+              over a grid of apps; search results replace the shelf.
 
     SPDX-FileCopyrightText: 2026 TwilightOS Project
     SPDX-License-Identifier: GPL-2.0-or-later
@@ -242,7 +242,7 @@ PlasmoidItem {
     fullRepresentation: Item {
         id: menu
         Layout.preferredWidth: Kirigami.Units.gridUnit * 46
-        Layout.preferredHeight: Kirigami.Units.gridUnit * 30
+        Layout.preferredHeight: Kirigami.Units.gridUnit * 29
         Layout.minimumWidth: Kirigami.Units.gridUnit * 40
         Layout.minimumHeight: Kirigami.Units.gridUnit * 26
 
@@ -309,11 +309,13 @@ PlasmoidItem {
         }
 
         // no blur by default (memory), so keep windows behind the menu from showing through the text
+        // (it reaches over the popup's own margin, so there is no lighter rim around it)
         Rectangle {
             anchors.fill: parent
-            radius: 16
+            anchors.margins: -4
+            radius: 5
             color: Kirigami.Theme.backgroundColor
-            opacity: 0.8
+            opacity: 0.95
         }
 
         RowLayout {
@@ -325,10 +327,16 @@ PlasmoidItem {
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 16
                 Layout.fillHeight: true
                 radius: 16
-                gradient: Gradient {
-                    GradientStop { position: 0.0; color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.30) }
-                    GradientStop { position: 0.55; color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.08) }
-                    GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.18) }
+                color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.035)
+                // a last bit of sunset behind the clock
+                Rectangle {
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 1 }
+                    height: parent.height * 0.42
+                    radius: parent.radius - 1
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.15) }
+                        GradientStop { position: 1.0; color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0) }
+                    }
                 }
                 border.color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.06)
 
@@ -342,7 +350,7 @@ PlasmoidItem {
                         text: Qt.formatTime(root.now, root.use24 ? "HH:mm" : "h:mm AP")
                         color: root.textColor
                         font.family: "Inter"
-                        font.pixelSize: 46
+                        font.pixelSize: 50
                         font.weight: Font.Light
                         font.features: { "tnum": 1 }
                     }
@@ -360,7 +368,7 @@ PlasmoidItem {
                         Layout.topMargin: 6
                         Layout.preferredHeight: 42
                         radius: 21
-                        color: Qt.rgba(0, 0, 0, 0.25)
+                        color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.07)
                         border.width: search.activeFocus ? 2 : 1
                         border.color: search.activeFocus ? root.accent : Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.12)
                         Kirigami.Icon {
@@ -405,28 +413,39 @@ PlasmoidItem {
                         }
                     }
 
-                    // folder shortcuts
-                    RowLayout {
+                    // folders
+                    GridLayout {
                         Layout.fillWidth: true
-                        Layout.topMargin: 2
-                        spacing: 6
+                        Layout.topMargin: 4
+                        columns: 2
+                        columnSpacing: 6
+                        rowSpacing: 6
+                        uniformCellWidths: true
                         Repeater {
                             model: [
-                                { icon: "folder-documents", tip: i18n("Documents"), sub: "Documents" },
-                                { icon: "folder-download", tip: i18n("Downloads"), sub: "Downloads" },
-                                { icon: "folder-pictures", tip: i18n("Pictures"), sub: "Pictures" },
-                                { icon: "folder-music", tip: i18n("Music"), sub: "Music" },
-                                { icon: "user-home", tip: i18n("Home"), sub: "" }
+                                { icon: "user-home", name: i18n("Home"), sub: "" },
+                                { icon: "folder-documents", name: i18n("Documents"), sub: "Documents" },
+                                { icon: "folder-download", name: i18n("Downloads"), sub: "Downloads" },
+                                { icon: "folder-pictures", name: i18n("Pictures"), sub: "Pictures" },
+                                { icon: "folder-music", name: i18n("Music"), sub: "Music" },
+                                { icon: "folder-videos", name: i18n("Videos"), sub: "Videos" }
                             ]
                             delegate: HoverCard {
+                                id: place
                                 required property var modelData
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: 38
+                                Layout.preferredHeight: 36
                                 radius: 10
-                                border.color: root.border
-                                onActivated: root.openPath(modelData.sub)
-                                Kirigami.Icon { anchors.centerIn: parent; source: modelData.icon; width: 20; height: 20 }
-                                QQC2.ToolTip { id: folderTip; text: parent.modelData.tip; visible: parent.containsMouse; delay: 400 }
+                                rest: root.card
+                                onActivated: { root.openPath(modelData.sub); root.expanded = false; }
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 8
+                                    anchors.rightMargin: 6
+                                    spacing: 8
+                                    Kirigami.Icon { source: place.modelData.icon; Layout.preferredWidth: 22; Layout.preferredHeight: 22 }
+                                    Text { text: place.modelData.name; color: root.textColor; font.family: "Inter"; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
+                                }
                             }
                         }
                     }
@@ -460,21 +479,21 @@ PlasmoidItem {
                         Layout.fillHeight: true
                         clip: true
                         interactive: false
-                        spacing: 2
+                        spacing: 0
                         model: recentModel
                         delegate: HoverCard {
                             required property int index
                             required property var model
                             width: recentList.width
-                            height: 34
+                            height: 32
                             radius: 8
-                            visible: index < 7
+                            visible: (index + 1) * height <= recentList.height     // only whole rows
                             onActivated: { recentModel.trigger(index, "", null); root.expanded = false; }
                             RowLayout {
                                 anchors.fill: parent
                                 anchors.leftMargin: 6
                                 spacing: 10
-                                Kirigami.Icon { source: model.decoration; Layout.preferredWidth: 20; Layout.preferredHeight: 20 }
+                                Kirigami.Icon { source: model.decoration; Layout.preferredWidth: 26; Layout.preferredHeight: 26 }
                                 Text { text: model.display; color: root.textColor; font.family: "Inter"; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
                             }
                         }
@@ -520,41 +539,46 @@ PlasmoidItem {
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                Layout.leftMargin: Kirigami.Units.gridUnit
-                Layout.topMargin: 4
-                spacing: 12
+                Layout.margins: Kirigami.Units.gridUnit
+                spacing: 14
 
-                // category tabs
-                ListView {
-                    id: tabs
+                // Two shelves only: Favourites and All apps (search finds everything else)
+                RowLayout {
                     visible: root.query === ""
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 34
-                    orientation: ListView.Horizontal
-                    spacing: 6
-                    clip: true
-                    boundsBehavior: Flickable.StopAtBounds
-                    // Two shelves only: Favourites and All apps (search finds everything else)
-                    model: [{ row: -1, name: i18n("Favourites") }, { row: 0, name: i18n("All apps") }]
-                    delegate: Rectangle {
-                        required property var modelData
-                        readonly property bool current: root.shelf === modelData.row
-                        height: 34
-                        width: tabText.implicitWidth + 28
-                        radius: 17
-                        color: current ? root.accent : (tabArea.containsMouse ? root.hover : Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.05))
-                        border.color: current ? "transparent" : root.border
-                        Behavior on color { ColorAnimation { duration: 140 } }
-                        Text {
-                            id: tabText
-                            anchors.centerIn: parent
-                            text: modelData.name
-                            color: parent.current ? root.accentText : root.textColor
-                            font.family: "Inter"
-                            font.pixelSize: 12
-                            font.weight: parent.current ? Font.DemiBold : Font.Normal
+                    spacing: 12
+                    Rectangle {
+                        Layout.preferredWidth: tabRow.width + 6
+                        Layout.preferredHeight: 38
+                        radius: 19
+                        color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.06)
+                        // slides under the chosen name
+                        Rectangle {
+                            readonly property Item tab: root.shelf < 0 ? favTab : allTab
+                            x: tabRow.x + tab.x
+                            y: 3
+                            width: tab.width
+                            height: 32
+                            radius: 16
+                            color: root.accent
+                            Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                            Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                         }
-                        MouseArea { id: tabArea; anchors.fill: parent; hoverEnabled: true; onClicked: root.shelf = modelData.row }
+                        Row {
+                            id: tabRow
+                            x: 3; y: 3
+                            ShelfTab { id: favTab; text: i18n("Favourites"); row: -1 }
+                            ShelfTab { id: allTab; text: i18n("All apps"); row: 0 }
+                        }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignRight
+                        text: root.shelf < 0 ? i18n("Right-click to unpin") : i18n("Right-click to pin")
+                        color: root.dim
+                        font.family: "Inter"
+                        font.pixelSize: 11
+                        elide: Text.ElideRight
                     }
                 }
 
@@ -573,10 +597,26 @@ PlasmoidItem {
                         visible: root.query === ""
                         clip: true
                         cellWidth: Math.floor(width / 5)
-                        cellHeight: 112
+                        cellHeight: 126
                         model: root.shelfModel
                         boundsBehavior: Flickable.StopAtBounds
-                        QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
+                        // thin, and in the margin beside the grid instead of over the last column
+                        QQC2.ScrollBar.vertical: QQC2.ScrollBar {
+                            id: shelfBar
+                            parent: menu
+                            x: menu.width - 10
+                            y: menu.height - Kirigami.Units.gridUnit - height
+                            height: shelfGrid.height
+                            width: 6
+                            padding: 0
+                            background: null
+                            opacity: shelfGrid.visible && size < 1 ? 1 : 0
+                            enabled: opacity > 0
+                            contentItem: Rectangle {
+                                radius: 3
+                                color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, shelfBar.hovered || shelfBar.pressed ? 0.45 : 0.22)
+                            }
+                        }
                         delegate: Bubble {
                             required property int index
                             required property var model
@@ -597,16 +637,6 @@ PlasmoidItem {
                             font.family: "Inter"
                         }
                     }
-                    Text {
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        visible: root.query === ""
-                        text: root.shelf < 0 ? i18n("right-click to unpin") : i18n("right-click to pin")
-                        color: root.dim
-                        font.family: "Inter"
-                        font.pixelSize: 10
-                    }
-
                     // ---- search results ----
                     ListView {
                         id: resultsView
@@ -721,11 +751,12 @@ PlasmoidItem {
     component HoverCard: Rectangle {
         id: hc
         property bool active: false
+        property color rest: "transparent"      // colour while nothing points at it
         readonly property bool containsMouse: hcArea.containsMouse
         signal activated()
         signal context()
         radius: 12
-        color: hcArea.pressed ? Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.14) : (hcArea.containsMouse || active ? root.hover : "transparent")
+        color: hcArea.pressed ? Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.14) : (hcArea.containsMouse || active ? root.hover : rest)
         Behavior on color { ColorAnimation { duration: 120 } }
         MouseArea {
             id: hcArea
@@ -736,7 +767,27 @@ PlasmoidItem {
         }
     }
 
-    // An app "bubble": the icon floats in a soft disc that lights up in the accent colour.
+    component ShelfTab: Item {
+        id: st
+        property string text
+        property int row
+        readonly property bool current: root.shelf === row
+        width: stText.implicitWidth + 32
+        height: 32
+        Text {
+            id: stText
+            anchors.centerIn: parent
+            text: st.text
+            color: st.current ? root.accentText : stArea.containsMouse ? root.textColor : root.subtext
+            font.family: "Inter"
+            font.pixelSize: 12
+            font.weight: Font.DemiBold
+            Behavior on color { ColorAnimation { duration: 140 } }
+        }
+        MouseArea { id: stArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.shelf = st.row }
+    }
+
+    // An app: a large icon and its name on a tile that lights up in the accent colour.
     component Bubble: Item {
         id: bb
         property var iconSource
@@ -747,37 +798,41 @@ PlasmoidItem {
         property bool focused: false
         readonly property bool hot: bbArea.containsMouse || focused
         Rectangle {
-            id: disc
-            width: 68; height: 68
-            radius: 34
+            anchors.fill: parent
+            anchors.margins: 3
+            radius: 14
+            color: bb.hot ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.14) : "transparent"
+            border.width: bb.focused ? 2 : 1
+            border.color: bb.focused ? root.accent : bb.hot ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.45) : "transparent"
+            Behavior on color { ColorAnimation { duration: 120 } }
+        }
+        Kirigami.Icon {
+            id: appIcon
             anchors.horizontalCenter: parent.horizontalCenter
-            y: 6
-            color: bb.hot ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.22) : Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.045)
-            border.width: bb.hot ? 2 : 1
-            border.color: bb.hot ? root.accent : Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.07)
-            scale: bbArea.pressed ? 0.93 : (bb.hot ? 1.06 : 1)
-            Behavior on color { ColorAnimation { duration: 140 } }
+            y: 13
+            width: 68; height: 68
+            source: bb.iconSource
+            scale: bbArea.pressed ? 0.92 : (bb.hot ? 1.06 : 1)
             Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-            Kirigami.Icon { anchors.centerIn: parent; source: bb.iconSource; width: 40; height: 40 }
-            Rectangle {
-                visible: bb.pinned
-                width: 10; height: 10; radius: 5
-                color: root.accent
-                border.width: 2
-                border.color: "#0d1428"
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.margins: 2
-            }
+        }
+        Rectangle {
+            visible: bb.pinned
+            width: 12; height: 12; radius: 6
+            color: root.accent
+            border.width: 2
+            border.color: Kirigami.Theme.backgroundColor
+            anchors.right: appIcon.right
+            anchors.top: appIcon.top
+            anchors.margins: 4
         }
         Text {
-            anchors.top: disc.bottom
-            anchors.topMargin: 8
+            anchors.top: appIcon.bottom
+            anchors.topMargin: 4
             anchors.horizontalCenter: parent.horizontalCenter
-            width: parent.width - 8
+            width: parent.width - 14
             horizontalAlignment: Text.AlignHCenter
             text: bb.label
-            color: bb.hot ? root.textColor : root.subtext
+            color: root.textColor
             font.family: "Inter"
             font.pixelSize: 12
             elide: Text.ElideRight
