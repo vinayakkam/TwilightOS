@@ -17,7 +17,7 @@ airootfs_image_type="squashfs"
 # xz: about 10-15% smaller than zstd, so the ISO fits in one GitHub release file (< 2 GiB)
 airootfs_image_tool_options=('-comp' 'xz' '-Xbcj' 'x86' '-b' '1M' '-Xdict-size' '1M')
 # Read the live image from the boot medium instead of copying ~2.5 GB of it into RAM.
-kernel_params_x86_64="copytoram=n nowatchdog"
+kernel_params_x86_64="copytoram=n nowatchdog quiet loglevel=3"
 file_permissions=(
   ["/etc/shadow"]="0:0:400"
   ["/etc/sudoers.d/10-twilightos-live"]="0:0:440"
