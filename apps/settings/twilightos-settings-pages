@@ -1245,7 +1245,8 @@ def get_language(_):
     have_loc = {l.split(".")[0] for l in out("locale", "-a").splitlines() if "_" in l}
     langs = [{"code": c, "name": LANG_NAMES.get(c, c)} for c in sorted(set(LANG_NAMES) | have_loc)]
     return {"language": rc("plasma-localerc", "Translations", "LANGUAGE", "en_US").split(":")[0],
-            "formats": rc("plasma-localerc", "Formats", "LANG", os.environ.get("LANG", "en_US.UTF-8")).split(".")[0],
+            # "C" (the live system) has no country; it formats like en_US
+            "formats": re.sub(r"^(C|POSIX)?$", "en_US", rc("plasma-localerc", "Formats", "LANG", os.environ.get("LANG", "")).split(".")[0]),
             "options": langs, "generated": sorted(have_loc)}
 
 
@@ -1256,6 +1257,10 @@ def set_language(key, args):
     if key == "language":
         wc("plasma-localerc", "Translations", "LANGUAGE", code)
     elif key == "formats":
+        if code not in {l.split(".")[0] for l in out("locale", "-a").splitlines()}:
+            rcode, _, err = run("pkexec", ROOT_HELPER, "add-locale", code, timeout=120)
+            if rcode != 0:
+                return fail(err.strip() or "Cancelled")
         wc("plasma-localerc", "Formats", "LANG", code + ".UTF-8")
     else:
         return fail("unknown")

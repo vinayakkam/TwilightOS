@@ -2266,7 +2266,7 @@ QQC2.ApplicationWindow {
             }
             Setting {
                 icon: "preferences-desktop-locale"; title: "Regional format"; subtitle: "Dates, times, numbers and currency"
-                Pick { options: (lg.d.options || []).filter(o => (lg.d.generated || []).includes(o.code)).map(o => [o.code, o.name]); current: lg.d.formats
+                Pick { options: (lg.d.options || []).map(o => [o.code, o.name]); current: lg.d.formats
                        Layout.preferredWidth: 260; onPicked: (v) => lg.set("formats", [v]) }
             }
             Note { text: "Changes apply the next time you sign in." }
