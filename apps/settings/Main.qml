@@ -13,6 +13,7 @@ import QtQuick.Layouts
 import QtQuick.Window
 
 import org.kde.kirigami as Kirigami
+import "../common"
 import org.kde.coreaddons as KCoreAddons
 import org.kde.plasma.plasma5support as P5Support
 import QtQuick.Dialogs as Dialogs
@@ -84,7 +85,6 @@ QQC2.ApplicationWindow {
     // ---------------- State (filled from the helper) ----------------
     property var sys: ({})
     property var net: ({})
-    property var wifiList: []
     property string bt: "none"
     property var btDevices: []
     property int volume: 0
@@ -123,7 +123,7 @@ QQC2.ApplicationWindow {
         }
     }
     P5Support.DataSource {
-        id: ph
+        id: ph      // back ends that answer in JSON
         engine: "executable"
         property int seq: 0
         property var callbacks: ({})
@@ -135,8 +135,9 @@ QQC2.ApplicationWindow {
             try { j = JSON.parse(String(data.stdout || "{}")); } catch (e) { j = { ok: false, msg: "Something went wrong" }; }
             if (cb) cb(j);
         }
-        function run(args, cb) {
-            const src = app.pagesHelper + " " + args + "  # " + (++seq);
+        function run(args, cb) { runCmd(app.pagesHelper + " " + args, cb); }
+        function runCmd(cmd, cb) {
+            const src = cmd + "  # " + (++seq);
             callbacks[src] = cb || null;
             connectSource(src);
         }
@@ -160,14 +161,29 @@ QQC2.ApplicationWindow {
         x.send(text);
     }
 
-    // Wi-Fi: connect in place (a password row appears for secured networks)
-    property string wifiTarget: ""
-    property bool wifiSecure: false
-    function connectWifi(password) {
-        const ssid = wifiTarget;
-        const done = j => { if (j.ok) app.wifiTarget = ""; app.refresh("net"); };
-        if (password === "") pset("wifi", "connect", [ssid, ""], done);
-        else withSecret(password, f => pset("wifi", "connect", [ssid, f], done));
+    // ---------------- Wi-Fi (shared with Quick Settings) ----------------
+    WifiControl {
+        id: wifi
+        scanning: app.active && app.page === "network" && app.sub === "" && app.net.wifi === "enabled"
+        onChanged: app.refresh("net")
+        onNotice: (text, isError) => app.toast(text, isError)
+        onEnterprise: app.open("kcmshell6 kcm_networkmanagement")
+    }
+
+    // Sliders fire many times a second: send the newest value, one command at a time
+    QtObject {
+        id: level
+        property var next: ({})
+        property bool busy: false
+        function send(cmd, v) { next[cmd] = v; pump(); }
+        function pump() {
+            const cmd = Object.keys(next)[0];
+            if (busy || cmd === undefined) return;
+            const v = next[cmd];
+            delete next[cmd];
+            busy = true;
+            sh.run(cmd + " " + v, () => { level.busy = false; level.pump(); });
+        }
     }
 
     // ---------------- toast ----------------
@@ -207,7 +223,6 @@ QQC2.ApplicationWindow {
         if (which === "all" || which === "sys") sh.run("sysinfo", t => app.sys = kv(t));
         if (which === "all" || which === "net") {
             sh.run("net-status", t => app.net = kv(t));
-            sh.run("wifi-list", t => app.wifiList = t ? t.split("\n").map(l => { const p = l.split(":"); return { active: p[0] === "*", signal: +p[1], secure: p[2] !== "", ssid: p.slice(3).join(":") }; }) : []);
         }
         if (which === "all" || which === "bt") {
             sh.run("bt-status", t => app.bt = kv(t).bt || "none");
@@ -234,7 +249,6 @@ QQC2.ApplicationWindow {
         if (link) go(link.split("/")[1]);
     }
     Timer { interval: 8000; running: app.active; repeat: true; onTriggered: { refresh("net"); refresh("bt"); } }
-
     // ---------------- Navigation model ----------------
     readonly property var pages: [
         { id: "home",            title: "Home",                  icon: "go-home" },
@@ -358,6 +372,150 @@ QQC2.ApplicationWindow {
         border.color: b.activeFocus ? app.textColor : b.primary ? "transparent" : app.border
         Label { id: bl; anchors.centerIn: parent; text: b.text; font.pixelSize: 13; color: b.primary ? app.accentText : app.textColor }
         MouseArea { id: ba; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: b.clicked() }
+    }
+
+    // Two clicks for things that can't be undone
+    component DangerButton: Button {
+        id: db
+        property string label
+        property string confirm
+        property bool armed: false
+        signal confirmed()
+        text: armed ? confirm : label
+        onClicked: if (armed) { armed = false; confirmed(); } else armed = true
+        Timer { running: db.armed; interval: 5000; onTriggered: db.armed = false }
+    }
+
+    // One network. Click: connect, or open the row to type the password / disconnect.
+    component WifiRow: Rectangle {
+        id: wr
+        required property string netId
+        required property string ssid
+        required property int level
+        required property bool secure
+        required property bool known
+        required property bool current
+        readonly property bool open: wifi.openId === netId
+        readonly property bool busy: wifi.busyId === netId
+        readonly property bool asking: open && wifi.asking
+        function submit() { if (pw.text.length >= 5) wifi.connectTo(netId, pw.text); }
+        onAskingChanged: { if (asking) Qt.callLater(focusField); else { pw.text = ""; eye.shown = false; } }
+        onBusyChanged: if (!busy && asking) { Qt.callLater(focusField); pw.selectAll(); }
+        function focusField() {
+            if (!asking) return;
+            pw.forceActiveFocus();
+            // bring the whole row into view
+            let f = wr.parent;
+            while (f && f.contentY === undefined) f = f.parent;
+            if (!f) return;
+            const y = wr.mapToItem(f.contentItem, 0, 0).y;
+            if (y + wr.implicitHeight + 16 > f.contentY + f.height) f.contentY = Math.min(y - 8, y + wr.implicitHeight + 16 - f.height);
+            else if (y < f.contentY) f.contentY = Math.max(0, y - 8);
+        }
+        function click() { wifi.click(netId, secure, known, current); }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: click()
+        Keys.onEnterPressed: click()
+        Keys.onSpacePressed: click()
+        Layout.fillWidth: true
+        implicitHeight: wcol.implicitHeight
+        radius: 8
+        color: wa.containsMouse || open ? app.cardHover : app.card
+        border.color: open || activeFocus ? app.accent : app.border
+
+        ColumnLayout {
+            id: wcol
+            width: parent.width
+            spacing: 0
+            Item {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 60
+                MouseArea {
+                    id: wa
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: wr.click()
+                }
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 18
+                    anchors.rightMargin: 18
+                    spacing: 16
+                    Rectangle {
+                        Layout.preferredWidth: 36; Layout.preferredHeight: 36; radius: 10
+                        color: Qt.rgba(app.accent.r, app.accent.g, app.accent.b, 0.16)
+                        Kirigami.Icon {
+                            anchors.centerIn: parent
+                            width: 20; height: 20
+                            source: wr.level > 75 ? "network-wireless-signal-excellent" : wr.level > 50 ? "network-wireless-signal-good" : wr.level > 25 ? "network-wireless-signal-ok" : "network-wireless-signal-low"
+                            isMask: true
+                            color: app.accent
+                        }
+                    }
+                    ColumnLayout {
+                        spacing: 2
+                        Layout.fillWidth: true
+                        Label { text: wr.ssid; textFormat: Text.PlainText; Layout.fillWidth: true }
+                        Sub { text: wr.busy ? "Connecting…" : wr.current ? "Connected" : (wr.known ? "Saved  ·  " : "") + (wr.secure ? "Secured" : "Open"); Layout.fillWidth: true }
+                    }
+                    Spinner { visible: wr.busy; color: app.accent; Layout.preferredWidth: 18; Layout.preferredHeight: 18 }
+                }
+            }
+            RowLayout {
+                visible: wr.asking
+                Layout.leftMargin: 70
+                Layout.rightMargin: 18
+                Layout.bottomMargin: 6
+                spacing: 8
+                Field {
+                    id: pw
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: 360
+                    enabled: !wr.busy
+                    rightPadding: 38
+                    placeholderText: "Password"
+                    echoMode: eye.shown ? TextInput.Normal : TextInput.Password
+                    inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+                    maximumLength: 64
+                    onTextEdited: wifi.error = ""
+                    onAccepted: wr.submit()
+                    Keys.onEscapePressed: wifi.close()
+                    MouseArea {
+                        id: eye
+                        property bool shown: false
+                        anchors.right: parent.right
+                        width: 36; height: parent.height
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: shown = !shown
+                        Kirigami.Icon { anchors.centerIn: parent; width: 18; height: 18; source: eye.shown ? "password-show-off" : "password-show-on"; isMask: true; color: app.subtext }
+                    }
+                }
+                Button { text: "Connect"; primary: true; opacity: pw.text.length >= 5 && !wr.busy ? 1 : 0.45; onClicked: wr.submit() }
+                Button { text: "Cancel"; visible: !wr.busy; onClicked: wifi.close() }
+            }
+            Label {
+                visible: wr.open && wifi.error !== "" && !wr.busy
+                text: wifi.error
+                color: app.luminance(app.base) > 0.4 ? "#b3261e" : "#ff8a9b"
+                font.pixelSize: 13
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+                Layout.leftMargin: 70
+                Layout.rightMargin: 18
+                Layout.bottomMargin: 10
+            }
+            RowLayout {
+                visible: wr.open && !wr.busy && (wr.current || wr.known) && !wr.asking
+                Layout.leftMargin: 70
+                Layout.bottomMargin: 12
+                spacing: 8
+                Button { text: "Disconnect"; visible: wr.current; onClicked: wifi.disconnect() }
+                Button { text: "Connect"; primary: true; visible: !wr.current; onClicked: wifi.connectTo(wr.netId, "") }
+                Button { text: "Forget"; visible: wr.known; onClicked: wifi.forget(wr.netId) }
+            }
+            Item { visible: wr.asking && (wifi.error === "" || wr.busy); Layout.preferredHeight: 6 }
+        }
     }
 
     component Choice: Rectangle {
@@ -778,33 +936,14 @@ QQC2.ApplicationWindow {
                         icon: "airplane-mode"; title: "Airplane mode"; subtitle: "Stop all wireless communication"
                         Toggle { on: app.net.wifi === "disabled" && app.bt !== "on"; onToggled: (v) => sh.run("airplane-set " + (v ? "on" : "off"), () => { app.refresh("net"); app.refresh("bt"); }) }
                     }
-                    Heading { text: "Available networks"; visible: app.wifiList.length > 0 }
-                    Repeater {
-                        model: app.wifiList
-                        delegate: Setting {
-                            required property var modelData
-                            icon: modelData.signal > 66 ? "network-wireless-signal-excellent" : modelData.signal > 33 ? "network-wireless-signal-ok" : "network-wireless-signal-weak"
-                            title: modelData.ssid
-                            subtitle: (modelData.active ? "Connected  ·  " : "") + (modelData.secure ? "Secured" : "Open")
-                            chevron: !modelData.active
-                            onClicked: if (!modelData.active) { app.wifiTarget = modelData.ssid; app.wifiSecure = modelData.secure; if (!modelData.secure) app.connectWifi(""); }
-                        }
+                    Heading { text: "Available networks"; visible: app.net.wifi === "enabled" }
+                    Sub {
+                        visible: app.net.wifi === "enabled" && wifi.networks.count === 0
+                        text: wifi.hasDevice ? "Looking for networks…" : "This PC has no Wi-Fi adapter, or it isn't ready yet."
                     }
-                    Setting {
-                        visible: app.wifiTarget !== "" && app.wifiSecure
-                        icon: "network-wireless"
-                        title: "Connect to " + app.wifiTarget
-                        subtitle: "Enter the network security key"
-                        QQC2.TextField {
-                            id: wifiPw
-                            Layout.preferredWidth: 220
-                            echoMode: TextInput.Password
-                            placeholderText: "Password"
-                            onAccepted: app.connectWifi(text)
-                            onVisibleChanged: { text = ""; if (visible) forceActiveFocus(); }
-                        }
-                        Button { text: "Connect"; primary: true; onClicked: app.connectWifi(wifiPw.text) }
-                        Button { text: "Cancel"; onClicked: app.wifiTarget = "" }
+                    Repeater {
+                        model: app.net.wifi === "enabled" ? wifi.networks : null
+                        delegate: WifiRow {}
                     }
                     Heading { text: "More" }
                     Setting { icon: "network-vpn"; title: "VPN"; subtitle: "Add and connect to VPNs (WireGuard, OpenVPN)"; chevron: true; onClicked: app.go("vpn") }
