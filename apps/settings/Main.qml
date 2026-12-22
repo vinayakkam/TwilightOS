@@ -2114,7 +2114,7 @@ QQC2.ApplicationWindow {
                 Pick {
                     options: [[1, "1 minute"], [5, "5 minutes"], [10, "10 minutes"], [15, "15 minutes"], [30, "30 minutes"], [0, "Never"]]
                     current: si.lk.autolock === false ? 0 : si.lk.timeout
-                    onPicked: (v) => { if (v === 0) si.set("autolock", [false]); else { si.set("autolock", [true]); si.set("timeout", [v]); } }
+                    onPicked: (v) => { if (v === 0) si.set("autolock", [false]); else { si.set("timeout", [v], () => si.set("autolock", [true])); } }
                 }
             }
             Setting { icon: "system-suspend"; title: "Ask for my password after sleep"

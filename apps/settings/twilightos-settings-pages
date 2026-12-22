@@ -1090,6 +1090,7 @@ def set_accounts(key, args):
         if key in ("autolock", "onResume"):
             v = "true" if b(v) else "false"
         wc("kscreenlockerrc", "Daemon", k, v)
+        dbus_session("org.kde.screensaver", "/ScreenSaver", "org.kde.screensaver.configure")
         return ok()
     return fail("unknown")
 
