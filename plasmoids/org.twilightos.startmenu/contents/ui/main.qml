@@ -1,8 +1,9 @@
 /*
-    TwilightOS "Dusk" launcher.
-      Left  - the "now" panel: clock, search, recent items, you, lock/settings/power.
-      Right - the app shelf: Favourites / All apps tabs
-              over a grid of apps; search results replace the shelf.
+    TwilightOS "Horizon" launcher.
+      Top    - a living horizon (Horizon.qml): the sky, sun and moon follow the real time.
+      Middle - search on the horizon line; below it Favourites / All apps / Recent,
+               replaced by the results while you type.
+      Bottom - you, your folders, lock/settings/power.
 
     SPDX-FileCopyrightText: 2026 TwilightOS Project
     SPDX-License-Identifier: GPL-2.0-or-later
@@ -47,7 +48,7 @@ PlasmoidItem {
     toolTipMainText: i18n("Start")
     toolTipSubText: ""
 
-    property int shelf: -1          // -1 favourites, 0 all apps, n>0 a category row of rootModel
+    property int shelf: -1          // -2 recent, -1 favourites, 0 all apps, n>0 a category row of rootModel
     property string query: ""
 
     onExpandedChanged: () => {
@@ -235,16 +236,19 @@ PlasmoidItem {
     function logoutPrompt(kind) {
         exec.run("dbus-send --session --type=method_call --dest=org.kde.LogoutPrompt /LogoutPrompt org.kde.LogoutPrompt." + kind);
     }
-    readonly property var shelfModel: shelf < 0 ? pinsModel : (rootModel.count > shelf ? rootModel.modelForRow(shelf) : null)
+    readonly property var shelfModel: shelf === -2 ? recentModel : shelf < 0 ? pinsModel : (rootModel.count > shelf ? rootModel.modelForRow(shelf) : null)
     property date now: new Date()
     Timer { interval: 10000; running: root.expanded; repeat: true; triggeredOnStart: true; onTriggered: root.now = new Date() }
 
     fullRepresentation: Item {
         id: menu
         Layout.preferredWidth: Kirigami.Units.gridUnit * 46
-        Layout.preferredHeight: Kirigami.Units.gridUnit * 29
-        Layout.minimumWidth: Kirigami.Units.gridUnit * 40
-        Layout.minimumHeight: Kirigami.Units.gridUnit * 26
+        // one fixed size: Plasma would otherwise keep whatever size an older version had
+        Layout.preferredHeight: Math.min(Kirigami.Units.gridUnit * 32 + 8, Screen.height - 130)
+        Layout.minimumWidth: Layout.preferredWidth
+        Layout.maximumWidth: Layout.preferredWidth
+        Layout.minimumHeight: Layout.preferredHeight
+        Layout.maximumHeight: Layout.preferredHeight
 
         property int selected: 0
         property bool powerOpen: false
@@ -275,7 +279,7 @@ PlasmoidItem {
                 return dy !== 0;
             }
             if (!shelfGrid.keyed) { if (dy <= 0) return false; shelfGrid.keyed = true; shelfGrid.currentIndex = 0; return true; }
-            const to = shelfGrid.currentIndex + dx + dy * 5;
+            const to = shelfGrid.currentIndex + dx + dy * shelfGrid.columns;
             if (to < 0 && dy < 0) { shelfGrid.keyed = false; return true; }
             if (to >= 0 && to < shelfGrid.count) shelfGrid.currentIndex = to;
             return true;
@@ -289,6 +293,8 @@ PlasmoidItem {
                     menu.powerOpen = false;
                     shelfGrid.keyed = false;
                     root.shelf = -1;
+                    root.now = new Date();
+                    horizon.play();
                     search.forceActiveFocus();
                 }
             }
@@ -315,390 +321,331 @@ PlasmoidItem {
             anchors.margins: -4
             radius: 5
             color: Kirigami.Theme.backgroundColor
-            opacity: 0.95
+            opacity: 0.97
         }
 
-        RowLayout {
-            anchors.fill: parent
+        // ================= Horizon =================
+        Horizon {
+            id: horizon
+            anchors { left: parent.left; right: parent.right; top: parent.top; margins: -4 }
+            height: 214
+            now: root.now
+            ground: Kirigami.Theme.backgroundColor
+            riseTime: Kirigami.Units.longDuration * 4      // follows the animation speed, 0 when off
+        }
+        // the clock stays light: the sky behind it is never pale up here
+        Column {
+            x: 26; y: 18
             spacing: 0
+            Text {
+                text: Qt.formatTime(root.now, root.use24 ? "HH:mm" : "h:mm AP")
+                color: "#ffffff"
+                font.family: "Inter"
+                font.pixelSize: 54
+                font.weight: Font.Light
+                font.features: { "tnum": 1 }
+                style: Text.Raised
+                styleColor: Qt.rgba(0, 0, 0, 0.18)
+            }
+            Text {
+                text: Qt.formatDate(root.now, "dddd, d MMMM")
+                color: Qt.rgba(1, 1, 1, 0.92)
+                font.family: "Inter"
+                font.pixelSize: 14
+                font.weight: Font.Medium
+                style: Text.Raised
+                styleColor: Qt.rgba(0, 0, 0, 0.18)
+            }
+        }
+        Text {
+            anchors { right: parent.right; rightMargin: 26; top: parent.top; topMargin: 32 }
+            readonly property int h: root.now.getHours()
+            readonly property string name: (kuser.fullName || kuser.loginName).split(" ")[0]
+            text: h < 5 ? i18n("Good night, %1", name) : h < 12 ? i18n("Good morning, %1", name)
+                : h < 17 ? i18n("Good afternoon, %1", name) : i18n("Good evening, %1", name)
+            color: Qt.rgba(1, 1, 1, 0.92)
+            font.family: "Inter"
+            font.pixelSize: 14
+            font.weight: Font.Medium
+            style: Text.Raised
+            styleColor: Qt.rgba(0, 0, 0, 0.18)
+        }
 
-            // ================= Now panel =================
-            Rectangle {
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 16
-                Layout.fillHeight: true
-                radius: 16
-                color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.035)
-                // a last bit of sunset behind the clock
-                Rectangle {
-                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 1 }
-                    height: parent.height * 0.42
-                    radius: parent.radius - 1
-                    gradient: Gradient {
-                        GradientStop { position: 0.0; color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.15) }
-                        GradientStop { position: 1.0; color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0) }
-                    }
+        // search rests on the horizon
+        Rectangle {
+            id: pill
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 180
+            width: Math.min(parent.width - 120, 520)
+            height: 48
+            radius: 24
+            color: Qt.tint(Kirigami.Theme.backgroundColor, Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.08))
+            border.width: 2
+            border.color: search.activeFocus ? root.accent : root.border
+            Kirigami.Icon {
+                id: searchIcon
+                anchors.left: parent.left
+                anchors.leftMargin: 18
+                anchors.verticalCenter: parent.verticalCenter
+                width: 18; height: 18
+                source: "system-search"
+                color: search.activeFocus ? root.accent : root.subtext
+                isMask: true
+            }
+            TextInput {
+                id: search
+                anchors.left: searchIcon.right
+                anchors.leftMargin: 10
+                anchors.right: parent.right
+                anchors.rightMargin: 14
+                anchors.verticalCenter: parent.verticalCenter
+                color: root.textColor
+                selectionColor: root.accent
+                font.family: "Inter"
+                font.pixelSize: 14
+                clip: true
+                onTextChanged: { root.query = text.trim(); menu.selected = 0; menu.pendingRun = false; shelfGrid.keyed = false; menu.searchChanged(); }
+                Keys.onEscapePressed: text ? text = "" : root.expanded = false
+                Keys.onDownPressed: menu.move(0, 1)
+                Keys.onUpPressed: menu.move(0, -1)
+                Keys.onLeftPressed: (e) => e.accepted = root.query === "" && menu.move(-1, 0)
+                Keys.onRightPressed: (e) => e.accepted = root.query === "" && menu.move(1, 0)
+                // Tab goes through Favourites, All apps and Recent
+                Keys.onTabPressed: { root.shelf = root.shelf === -1 ? 0 : root.shelf === 0 ? -2 : -1; }
+                Keys.onReturnPressed: menu.runResult(menu.selected)
+                Keys.onEnterPressed: menu.runResult(menu.selected)
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: !search.text
+                    text: i18n("Search or calculate")
+                    color: root.dim
+                    font: search.font
                 }
-                border.color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.06)
+            }
+        }
 
-                ColumnLayout {
-                    anchors.fill: parent
-                    anchors.margins: Kirigami.Units.gridUnit
-                    spacing: 10
+        // ================= App shelf =================
+        ColumnLayout {
+            anchors { left: parent.left; right: parent.right; top: pill.bottom; bottom: foot.top
+                      leftMargin: 22; rightMargin: 22; topMargin: 14; bottomMargin: 6 }
+            spacing: 8
 
-                    // clock
-                    Text {
-                        text: Qt.formatTime(root.now, root.use24 ? "HH:mm" : "h:mm AP")
-                        color: root.textColor
-                        font.family: "Inter"
-                        font.pixelSize: 50
-                        font.weight: Font.Light
-                        font.features: { "tnum": 1 }
-                    }
-                    Text {
-                        Layout.topMargin: -6
-                        text: Qt.formatDate(root.now, "dddd, d MMMM")
-                        color: root.subtext
-                        font.family: "Inter"
-                        font.pixelSize: 13
-                    }
-
-                    // search
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.topMargin: 6
-                        Layout.preferredHeight: 42
-                        radius: 21
-                        color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.07)
-                        border.width: search.activeFocus ? 2 : 1
-                        border.color: search.activeFocus ? root.accent : Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.12)
-                        Kirigami.Icon {
-                            id: searchIcon
-                            anchors.left: parent.left
-                            anchors.leftMargin: 14
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 16; height: 16
-                            source: "system-search"
-                            color: search.activeFocus ? root.accent : root.subtext
-                            isMask: true
-                        }
-                        TextInput {
-                            id: search
-                            anchors.left: searchIcon.right
-                            anchors.leftMargin: 10
-                            anchors.right: parent.right
-                            anchors.rightMargin: 14
-                            anchors.verticalCenter: parent.verticalCenter
-                            color: root.textColor
-                            selectionColor: root.accent
-                            font.family: "Inter"
-                            font.pixelSize: 14
-                            clip: true
-                            onTextChanged: { root.query = text.trim(); menu.selected = 0; menu.pendingRun = false; shelfGrid.keyed = false; menu.searchChanged(); }
-                            Keys.onEscapePressed: text ? text = "" : root.expanded = false
-                            Keys.onDownPressed: menu.move(0, 1)
-                            Keys.onUpPressed: menu.move(0, -1)
-                            Keys.onLeftPressed: (e) => e.accepted = root.query === "" && menu.move(-1, 0)
-                            Keys.onRightPressed: (e) => e.accepted = root.query === "" && menu.move(1, 0)
-                            // Tab switches between Favourites and All apps
-                            Keys.onTabPressed: { root.shelf = root.shelf < 0 ? 0 : -1; }
-                            Keys.onReturnPressed: menu.runResult(menu.selected)
-                            Keys.onEnterPressed: menu.runResult(menu.selected)
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                visible: !search.text
-                                text: i18n("Search or calculate")
-                                color: root.dim
-                                font: search.font
-                            }
-                        }
-                    }
-
-                    // folders
-                    GridLayout {
-                        Layout.fillWidth: true
-                        Layout.topMargin: 4
-                        columns: 2
-                        columnSpacing: 6
-                        rowSpacing: 6
-                        uniformCellWidths: true
-                        Repeater {
-                            model: [
-                                { icon: "user-home", name: i18n("Home"), sub: "" },
-                                { icon: "folder-documents", name: i18n("Documents"), sub: "Documents" },
-                                { icon: "folder-download", name: i18n("Downloads"), sub: "Downloads" },
-                                { icon: "folder-pictures", name: i18n("Pictures"), sub: "Pictures" },
-                                { icon: "folder-music", name: i18n("Music"), sub: "Music" },
-                                { icon: "folder-videos", name: i18n("Videos"), sub: "Videos" }
-                            ]
-                            delegate: HoverCard {
-                                id: place
-                                required property var modelData
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: 36
-                                radius: 10
-                                rest: root.card
-                                onActivated: { root.openPath(modelData.sub); root.expanded = false; }
-                                RowLayout {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 8
-                                    anchors.rightMargin: 6
-                                    spacing: 8
-                                    Kirigami.Icon { source: place.modelData.icon; Layout.preferredWidth: 22; Layout.preferredHeight: 22 }
-                                    Text { text: place.modelData.name; color: root.textColor; font.family: "Inter"; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
-                                }
-                            }
-                        }
-                    }
-
-                    // recent
-                    RowLayout {
-                        Layout.topMargin: 8
-                        Layout.fillWidth: true
-                        Text {
-                            text: i18n("Recent")
-                            color: root.subtext
-                            font.family: "Inter"
-                            font.pixelSize: 11
-                            font.weight: Font.DemiBold
-                            font.letterSpacing: 0.8
-                            font.capitalization: Font.AllUppercase
-                            Layout.fillWidth: true
-                        }
-                        Text {
-                            visible: recentList.count > 0
-                            text: i18n("Clear")
-                            color: clearArea.containsMouse ? root.accent : root.dim
-                            font.family: "Inter"
-                            font.pixelSize: 11
-                            MouseArea { id: clearArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: exec.run("/usr/local/bin/twilightos-settings-helper recent-clear") }
-                        }
-                    }
-                    ListView {
-                        id: recentList
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        clip: true
-                        interactive: false
-                        spacing: 0
-                        model: recentModel
-                        delegate: HoverCard {
-                            required property int index
-                            required property var model
-                            width: recentList.width
-                            height: 32
-                            radius: 8
-                            visible: (index + 1) * height <= recentList.height     // only whole rows
-                            onActivated: { recentModel.trigger(index, "", null); root.expanded = false; }
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 6
-                                spacing: 10
-                                Kirigami.Icon { source: model.decoration; Layout.preferredWidth: 26; Layout.preferredHeight: 26 }
-                                Text { text: model.display; color: root.textColor; font.family: "Inter"; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
-                            }
-                        }
-                        Text {
-                            visible: recentList.count === 0
-                            width: parent.width
-                            wrapMode: Text.WordWrap
-                            text: i18n("Apps and files you open show up here.")
-                            color: root.dim
-                            font.family: "Inter"
-                            font.pixelSize: 12
-                        }
-                    }
-
-                    // you + session
-                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.1) }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 6
-                        Kirigami.Avatar {
-                            Layout.preferredWidth: 32
-                            Layout.preferredHeight: 32
-                            source: kuser.faceIconUrl.toString() !== "" ? kuser.faceIconUrl : "file:///usr/share/pixmaps/twilightos-avatar.png"
-                            name: kuser.fullName || kuser.loginName
-                        }
-                        Text {
-                            text: kuser.fullName || kuser.loginName
-                            color: root.textColor
-                            font.family: "Inter"
-                            font.pixelSize: 12
-                            font.weight: Font.Medium
-                            elide: Text.ElideRight
-                            Layout.fillWidth: true
-                        }
-                        RoundButton { iconName: "system-lock-screen"; tip: i18n("Lock"); onClicked: exec.run("loginctl lock-session") }
-                        RoundButton { iconName: "configure"; tip: i18n("Settings"); onClicked: exec.run("twilightos-settings") }
-                        RoundButton { iconName: "system-shutdown"; tip: i18n("Power"); lit: menu.powerOpen; onClicked: menu.powerOpen = !menu.powerOpen }
+            // Three shelves: Favourites, All apps and Recent (search finds everything else)
+            Item {
+                visible: root.query === ""
+                Layout.fillWidth: true
+                Layout.preferredHeight: 34
+                Row {
+                    id: tabRow
+                    spacing: 4
+                    ShelfTab { id: favTab; text: i18n("Favourites"); row: -1 }
+                    ShelfTab { id: allTab; text: i18n("All apps"); row: 0 }
+                    ShelfTab { id: recentTab; text: i18n("Recent"); row: -2 }
+                }
+                // slides under the chosen name
+                Rectangle {
+                    readonly property Item tab: root.shelf === -2 ? recentTab : root.shelf < 0 ? favTab : allTab
+                    x: tab.x + 12
+                    y: 29
+                    width: tab.width - 24
+                    height: 3
+                    radius: 1.5
+                    color: root.accent
+                    Behavior on x { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                    Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                }
+                Text {
+                    anchors { right: parent.right; rightMargin: 8; verticalCenter: tabRow.verticalCenter }
+                    visible: root.shelf !== -2 || shelfGrid.count > 0
+                    text: root.shelf === -2 ? i18n("Clear") : root.shelf < 0 ? i18n("Right-click to unpin") : i18n("Right-click to pin")
+                    color: root.shelf === -2 ? (clearArea.containsMouse ? root.accent : root.subtext) : root.dim
+                    font.family: "Inter"
+                    font.pixelSize: 11
+                    MouseArea {
+                        id: clearArea
+                        anchors.fill: parent
+                        anchors.margins: -6
+                        enabled: root.shelf === -2
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: exec.run("/usr/local/bin/twilightos-settings-helper recent-clear")
                     }
                 }
             }
 
-            // ================= App shelf =================
-            ColumnLayout {
+            Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                Layout.margins: Kirigami.Units.gridUnit
-                spacing: 14
+                clip: true
 
-                // Two shelves only: Favourites and All apps (search finds everything else)
-                RowLayout {
+                // ---- shelf grid ----
+                GridView {
+                    id: shelfGrid
+                    property bool keyed: false      // moved into with the arrow keys
+                    currentIndex: 0
+                    onModelChanged: { if (keyed) currentIndex = 0; }
+                    anchors.fill: parent
                     visible: root.query === ""
-                    Layout.fillWidth: true
-                    spacing: 12
-                    Rectangle {
-                        Layout.preferredWidth: tabRow.width + 6
-                        Layout.preferredHeight: 38
-                        radius: 19
-                        color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.06)
-                        // slides under the chosen name
-                        Rectangle {
-                            readonly property Item tab: root.shelf < 0 ? favTab : allTab
-                            x: tabRow.x + tab.x
-                            y: 3
-                            width: tab.width
-                            height: 32
-                            radius: 16
-                            color: root.accent
-                            Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                            Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                    clip: true
+                    readonly property int columns: 7
+                    cellWidth: Math.floor(width / columns)
+                    cellHeight: 116
+                    model: root.shelfModel
+                    boundsBehavior: Flickable.StopAtBounds
+                    // thin, and in the margin beside the grid instead of over the last column
+                    QQC2.ScrollBar.vertical: QQC2.ScrollBar {
+                        id: shelfBar
+                        parent: menu
+                        x: menu.width - 9
+                        y: foot.y - 6 - height
+                        height: shelfGrid.height
+                        width: 6
+                        padding: 0
+                        background: null
+                        opacity: shelfGrid.visible && size < 1 ? 1 : 0
+                        enabled: opacity > 0
+                        contentItem: Rectangle {
+                            radius: 3
+                            color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, shelfBar.hovered || shelfBar.pressed ? 0.45 : 0.22)
                         }
-                        Row {
-                            id: tabRow
-                            x: 3; y: 3
-                            ShelfTab { id: favTab; text: i18n("Favourites"); row: -1 }
-                            ShelfTab { id: allTab; text: i18n("All apps"); row: 0 }
+                    }
+                    delegate: Bubble {
+                        required property int index
+                        required property var model
+                        width: shelfGrid.cellWidth
+                        height: shelfGrid.cellHeight
+                        iconSource: model.decoration
+                        label: model.display
+                        focused: shelfGrid.keyed && GridView.isCurrentItem
+                        pinned: root.shelf >= 0 && root.isPinned(model.favoriteId)
+                        onActivated: { root.shelfModel.trigger(index, "", null); root.expanded = false; }
+                        onContext: if (root.shelf !== -2) root.togglePin(model.favoriteId)
+                    }
+                    Text {
+                        anchors.centerIn: parent
+                        visible: shelfGrid.count === 0
+                        text: root.shelf === -2 ? i18n("Apps and files you open show up here.") : root.shelf < 0 ? i18n("Right-click any app in “All apps” to add it here.") : ""
+                        color: root.subtext
+                        font.family: "Inter"
+                    }
+                }
+                // ---- search results ----
+                ListView {
+                    id: resultsView
+                    anchors.fill: parent
+                    visible: root.query !== ""
+                    model: root.results
+                    currentIndex: menu.selected
+                    spacing: 2
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    header: Text {
+                        width: resultsView.width
+                        bottomPadding: 8
+                        text: i18n("Results for “%1”", root.query)
+                        color: root.subtext
+                        font.family: "Inter"
+                        font.pixelSize: 12
+                    }
+                    delegate: HoverCard {
+                        required property int index
+                        required property var model
+                        width: resultsView.width
+                        height: 52
+                        active: index === menu.selected
+                        onActivated: { root.results.trigger(index, "", null); root.expanded = false; }
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            spacing: 14
+                            Rectangle {
+                                Layout.preferredWidth: 36
+                                Layout.preferredHeight: 36
+                                radius: 10
+                                color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.06)
+                                Kirigami.Icon { anchors.centerIn: parent; source: model.decoration; width: 26; height: 26 }
+                            }
+                            ColumnLayout {
+                                spacing: 0
+                                Layout.fillWidth: true
+                                Text { text: model.display; color: root.textColor; font.family: "Inter"; font.pixelSize: 13; font.weight: Font.Medium; elide: Text.ElideRight; Layout.fillWidth: true }
+                                Text { text: model.description || ""; visible: text !== ""; color: root.subtext; font.family: "Inter"; font.pixelSize: 11; elide: Text.ElideRight; Layout.fillWidth: true }
+                            }
+                            Rectangle {
+                                visible: index === menu.selected
+                                Layout.preferredWidth: enterText.implicitWidth + 14
+                                Layout.preferredHeight: 22
+                                radius: 6
+                                color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.08)
+                                Text { id: enterText; anchors.centerIn: parent; text: i18n("Enter"); color: root.subtext; font.family: "Inter"; font.pixelSize: 10 }
+                            }
                         }
                     }
                     Text {
-                        Layout.fillWidth: true
-                        horizontalAlignment: Text.AlignRight
-                        text: root.shelf < 0 ? i18n("Right-click to unpin") : i18n("Right-click to pin")
-                        color: root.dim
+                        anchors.centerIn: parent
+                        visible: !root.results || root.results.count === 0
+                        text: menu.searching ? i18n("Searching…") : i18n("Nothing found")
+                        color: root.subtext
                         font.family: "Inter"
-                        font.pixelSize: 11
-                        elide: Text.ElideRight
                     }
                 }
+            }
+        }
 
-                Item {
+        // ================= You, folders, session =================
+        Item {
+            id: foot
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 22; rightMargin: 18; bottomMargin: 6 }
+            height: 50
+            Rectangle { width: parent.width; height: 1; color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.09) }
+            RowLayout {
+                anchors.fill: parent
+                anchors.topMargin: 6
+                spacing: 4
+                Kirigami.Avatar {
+                    Layout.preferredWidth: 32
+                    Layout.preferredHeight: 32
+                    source: kuser.faceIconUrl.toString() !== "" ? kuser.faceIconUrl : "file:///usr/share/pixmaps/twilightos-avatar.png"
+                    name: kuser.fullName || kuser.loginName
+                }
+                Text {
+                    text: kuser.fullName || kuser.loginName
+                    color: root.textColor
+                    font.family: "Inter"
+                    font.pixelSize: 13
+                    font.weight: Font.Medium
+                    elide: Text.ElideRight
+                    Layout.leftMargin: 6
                     Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    clip: true
-
-                    // ---- shelf grid ----
-                    GridView {
-                        id: shelfGrid
-                        property bool keyed: false      // moved into with the arrow keys
-                        currentIndex: 0
-                        onModelChanged: { if (keyed) currentIndex = 0; }
-                        anchors.fill: parent
-                        visible: root.query === ""
-                        clip: true
-                        cellWidth: Math.floor(width / 5)
-                        cellHeight: 126
-                        model: root.shelfModel
-                        boundsBehavior: Flickable.StopAtBounds
-                        // thin, and in the margin beside the grid instead of over the last column
-                        QQC2.ScrollBar.vertical: QQC2.ScrollBar {
-                            id: shelfBar
-                            parent: menu
-                            x: menu.width - 10
-                            y: menu.height - Kirigami.Units.gridUnit - height
-                            height: shelfGrid.height
-                            width: 6
-                            padding: 0
-                            background: null
-                            opacity: shelfGrid.visible && size < 1 ? 1 : 0
-                            enabled: opacity > 0
-                            contentItem: Rectangle {
-                                radius: 3
-                                color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, shelfBar.hovered || shelfBar.pressed ? 0.45 : 0.22)
-                            }
-                        }
-                        delegate: Bubble {
-                            required property int index
-                            required property var model
-                            width: shelfGrid.cellWidth
-                            height: shelfGrid.cellHeight
-                            iconSource: model.decoration
-                            label: model.display
-                            focused: shelfGrid.keyed && GridView.isCurrentItem
-                            pinned: root.shelf >= 0 && root.isPinned(model.favoriteId)
-                            onActivated: { root.shelfModel.trigger(index, "", null); root.expanded = false; }
-                            onContext: root.togglePin(model.favoriteId)
-                        }
-                        Text {
+                }
+                Repeater {
+                    model: [
+                        { icon: "user-home", name: i18n("Home"), sub: "" },
+                        { icon: "folder-documents", name: i18n("Documents"), sub: "Documents" },
+                        { icon: "folder-download", name: i18n("Downloads"), sub: "Downloads" },
+                        { icon: "folder-pictures", name: i18n("Pictures"), sub: "Pictures" }
+                    ]
+                    delegate: HoverCard {
+                        id: place
+                        required property var modelData
+                        Layout.preferredWidth: placeRow.implicitWidth + 20
+                        Layout.preferredHeight: 36
+                        radius: 10
+                        onActivated: { root.openPath(modelData.sub); root.expanded = false; }
+                        Row {
+                            id: placeRow
                             anchors.centerIn: parent
-                            visible: shelfGrid.count === 0
-                            text: root.shelf < 0 ? i18n("Right-click any app in “All” to add it here.") : ""
-                            color: root.subtext
-                            font.family: "Inter"
-                        }
-                    }
-                    // ---- search results ----
-                    ListView {
-                        id: resultsView
-                        anchors.fill: parent
-                        visible: root.query !== ""
-                        model: root.results
-                        currentIndex: menu.selected
-                        spacing: 2
-                        clip: true
-                        boundsBehavior: Flickable.StopAtBounds
-                        header: Text {
-                            width: resultsView.width
-                            bottomPadding: 8
-                            text: i18n("Results for “%1”", root.query)
-                            color: root.subtext
-                            font.family: "Inter"
-                            font.pixelSize: 12
-                        }
-                        delegate: HoverCard {
-                            required property int index
-                            required property var model
-                            width: resultsView.width
-                            height: 52
-                            active: index === menu.selected
-                            onActivated: { root.results.trigger(index, "", null); root.expanded = false; }
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 12
-                                anchors.rightMargin: 12
-                                spacing: 14
-                                Rectangle {
-                                    Layout.preferredWidth: 36
-                                    Layout.preferredHeight: 36
-                                    radius: 10
-                                    color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.06)
-                                    Kirigami.Icon { anchors.centerIn: parent; source: model.decoration; width: 26; height: 26 }
-                                }
-                                ColumnLayout {
-                                    spacing: 0
-                                    Layout.fillWidth: true
-                                    Text { text: model.display; color: root.textColor; font.family: "Inter"; font.pixelSize: 13; font.weight: Font.Medium; elide: Text.ElideRight; Layout.fillWidth: true }
-                                    Text { text: model.description || ""; visible: text !== ""; color: root.subtext; font.family: "Inter"; font.pixelSize: 11; elide: Text.ElideRight; Layout.fillWidth: true }
-                                }
-                                Rectangle {
-                                    visible: index === menu.selected
-                                    Layout.preferredWidth: enterText.implicitWidth + 14
-                                    Layout.preferredHeight: 22
-                                    radius: 6
-                                    color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.08)
-                                    Text { id: enterText; anchors.centerIn: parent; text: i18n("Enter"); color: root.subtext; font.family: "Inter"; font.pixelSize: 10 }
-                                }
-                            }
-                        }
-                        Text {
-                            anchors.centerIn: parent
-                            visible: !root.results || root.results.count === 0
-                            text: menu.searching ? i18n("Searching…") : i18n("Nothing found")
-                            color: root.subtext
-                            font.family: "Inter"
+                            spacing: 7
+                            Kirigami.Icon { source: place.modelData.icon; width: 20; height: 20; anchors.verticalCenter: parent.verticalCenter }
+                            Text { text: place.modelData.name; color: root.textColor; font.family: "Inter"; font.pixelSize: 12; anchors.verticalCenter: parent.verticalCenter }
                         }
                     }
                 }
+                Rectangle { Layout.leftMargin: 8; Layout.rightMargin: 8; Layout.preferredWidth: 1; Layout.preferredHeight: 20; color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.12) }
+                RoundButton { iconName: "system-lock-screen"; tip: i18n("Lock"); onClicked: exec.run("loginctl lock-session") }
+                RoundButton { iconName: "configure"; tip: i18n("Settings"); onClicked: { exec.run("twilightos-settings"); root.expanded = false; } }
+                RoundButton { iconName: "system-shutdown"; tip: i18n("Power"); lit: menu.powerOpen; onClicked: menu.powerOpen = !menu.powerOpen }
             }
         }
 
@@ -710,8 +657,8 @@ PlasmoidItem {
         }
         Rectangle {
             visible: menu.powerOpen
-            x: Kirigami.Units.gridUnit * 16 - width - 8
-            y: parent.height - height - 56
+            x: parent.width - width - 14
+            y: foot.y - height - 4
             width: 190
             height: powerCol.implicitHeight + 12
             radius: 12
@@ -772,15 +719,15 @@ PlasmoidItem {
         property string text
         property int row
         readonly property bool current: root.shelf === row
-        width: stText.implicitWidth + 32
+        width: stText.implicitWidth + 24
         height: 32
         Text {
             id: stText
             anchors.centerIn: parent
             text: st.text
-            color: st.current ? root.accentText : stArea.containsMouse ? root.textColor : root.subtext
+            color: st.current ? root.textColor : stArea.containsMouse ? root.textColor : root.subtext
             font.family: "Inter"
-            font.pixelSize: 12
+            font.pixelSize: 13
             font.weight: Font.DemiBold
             Behavior on color { ColorAnimation { duration: 140 } }
         }
@@ -801,10 +748,15 @@ PlasmoidItem {
             anchors.fill: parent
             anchors.margins: 3
             radius: 14
-            color: bb.hot ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.14) : "transparent"
+            // lit from below, like the hills at dusk
+            opacity: bb.hot ? 1 : 0
+            gradient: Gradient {
+                GradientStop { position: 0; color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.02) }
+                GradientStop { position: 1; color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.34) }
+            }
             border.width: bb.focused ? 2 : 1
-            border.color: bb.focused ? root.accent : bb.hot ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.45) : "transparent"
-            Behavior on color { ColorAnimation { duration: 120 } }
+            border.color: bb.focused ? root.accent : Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.35)
+            Behavior on opacity { NumberAnimation { duration: 140 } }
         }
         Kirigami.Icon {
             id: appIcon
