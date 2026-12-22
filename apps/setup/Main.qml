@@ -78,7 +78,7 @@ QQC2.ApplicationWindow {
         ["de_DE.UTF-8", "Deutsch"], ["fr_FR.UTF-8", "Français"], ["es_ES.UTF-8", "Español"],
         ["pt_BR.UTF-8", "Português (Brasil)"], ["it_IT.UTF-8", "Italiano"], ["ja_JP.UTF-8", "日本語"]]
     readonly property var keymaps: [
-        ["us", "US"], ["gb", "United Kingdom"], ["in", "India"], ["de", "German"], ["fr", "French"],
+        ["us", "US"], ["gb", "United Kingdom"], ["in:eng", "English (India)"], ["de", "German"], ["fr", "French"],
         ["es", "Spanish"], ["it", "Italian"], ["br", "Portuguese (Brazil)"], ["jp", "Japanese"]]
 
     // ---------------- shell runner ----------------
@@ -408,7 +408,11 @@ QQC2.ApplicationWindow {
                     Choice {
                         model: app.keymaps.map(k => k[1])
                         currentIndex: Math.max(0, app.keymaps.findIndex(k => k[0] === app.keymap))
-                        onActivated: (i) => app.keymap = app.keymaps[i][0]
+                        // applied right away, so the password is typed the way it will be at sign-in
+                        onActivated: (i) => {
+                            app.keymap = app.keymaps[i][0];
+                            sh.run("twilightos-settings-pages set keyboard layouts " + app.q(app.keymap));
+                        }
                     }
                     Item { Layout.fillHeight: true }
                 }
