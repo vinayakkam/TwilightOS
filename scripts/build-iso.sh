@@ -173,6 +173,7 @@ install -m644 "$REPO"/theme/lockscreen/*.qml "$AIR/usr/share/twilightos/lockscre
 
 log "Installing TwilightOS Settings"
 install -Dm644 "$REPO/apps/settings/Main.qml" "$AIR/usr/share/twilightos/settings/Main.qml"
+install -Dm644 -t "$AIR/usr/share/twilightos/common" "$REPO"/apps/common/*.qml
 install -Dm755 "$REPO/apps/settings/twilightos-settings" "$AIR/usr/local/bin/twilightos-settings"
 install -Dm755 "$REPO/apps/settings/twilightos-settings-helper" "$AIR/usr/local/bin/twilightos-settings-helper"
 install -Dm755 "$REPO/apps/settings/twilightos-settings-pages" "$AIR/usr/local/bin/twilightos-settings-pages"
