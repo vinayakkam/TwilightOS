@@ -22,9 +22,11 @@ macOS-style conveniences, its own look, and an installed desktop that idles well
 - **Its own desktop.** A slim floating top bar (active app, date and time, CPU/RAM
   meters, notifications, Quick Settings) and a floating dock. The look is navy with
   amber accents ("Twilight"), the Inter font, and an original icon set.
-- **The Dusk launcher.** Not a Start-menu clone. On the left: a big clock, search (apps,
-  files, maths), folder shortcuts and recent items. On the right: your favourites, or
-  all apps.
+- **A Start menu with a view.** A landscape (or your own picture) that can follow the time
+  of day fades into your apps. Search and calculate from the first key press, drag
+  favourites into order, and personalise it without leaving the menu.
+- **Themes that match everywhere.** One click sets the colours and one background for the
+  desktop, Start menu and lock screen. Seven come with it, or make and save your own.
 - **Windows-style tools, written for TwilightOS.** Settings, Task Manager and
   Quick Settings all follow the accent colour, and their icons recolour with it.
   **Every setting is changed inside the Settings app**. It never hands you off to KDE's
@@ -119,14 +121,16 @@ instead of covering it.
 
 ![Desktop](docs/screenshots/desktop.jpg)
 
-### Dusk launcher
+### Start menu
 
 Press the **Win/Meta** key or the dock's first button.
 
-- **Left panel:** a clock, search, folder shortcuts (Documents, Downloads, Pictures,
-  Music, Home) and your recent items, with a one-click **Clear**.
-- **Right shelf:** two tabs, *Favourites* and *All apps*. Right-click any app to pin or
-  unpin it.
+- **On top:** the time, the date and a background that fades into the menu. It can match the
+  desktop and follow the time of day: dawn, day, sunset and night.
+- **Tabs:** *Favourites*, *All apps* and *Recent*. Drag favourites to rearrange them;
+  right-click an app to open it, move it to the front, or add and remove it.
+- **Personalise** (the palette button): background, time of day, icon size and the tab it
+  opens on. Settings → Personalisation → Start menu has the rest.
 
 | Favourites | Search |
 |---|---|
@@ -169,7 +173,7 @@ the app, and changes apply immediately:
 | **System** | Display (resolution, refresh rate, scale, orientation, multiple screens), night light, sound (outputs, inputs, per-app volume), notifications (Do not disturb, pop-up position and timing), screen and sleep, power button and lid, storage clean-up, device name and specs |
 | **Bluetooth & devices** | Pair, connect and remove Bluetooth devices; mouse and touchpad (speed, precision, natural scrolling, tap to click); keyboard layouts and repeat; printers; phone link (KDE Connect) |
 | **Network & internet** | Wi-Fi (connect with a password right there), airplane mode, connection properties (automatic connect, metered, static IP, DNS), VPN (WireGuard and OpenVPN files), proxy |
-| **Personalisation** | Dark or light, accent colour, wallpaper, fonts, icons, animations and effects, window behaviour (snapping, focus, buttons on the left) |
+| **Personalisation** | Themes and your own custom themes, dark or light, accent colour, background, Start menu, fonts, icons, animations and effects, window behaviour (snapping, focus, buttons on the left) |
 | **Taskbar** | Floating top bar, dock behaviour, what search finds, hot corners |
 | **Apps** | Default apps (browser, email, files, photos, PDF, music, video, documents, terminal), startup apps, Windows apps (installs Wine with one click) |
 | **Accounts** | Your name, picture and password; sign-in options (auto-lock, password after sleep, automatic sign-in); add, remove and promote other users |
@@ -267,7 +271,7 @@ Installs typically take 5–15 minutes. The full log is in `/run/twilightos-inst
 
 | Keys | Action |
 |---|---|
-| **Win** | Dusk launcher |
+| **Win** | Start menu |
 | **Win+A** | Quick Settings |
 | **Win+N** | Notifications |
 | **Win+I** | Settings |
@@ -348,7 +352,7 @@ build (kept as a workflow artifact for a week).
 |---|---|
 | `iso/` | archiso profile: package list, boot menus, live-session services |
 | `theme/` | Look-and-feel package and layout, colour schemes, icons (`generate.mjs`), GRUB, SDDM, lock and sign-out screens, terminal greeting, `/etc/xdg` and `/etc/skel` defaults |
-| `plasmoids/` | Top bar and launcher widgets: Dusk launcher, Quick Settings, CPU/RAM meters, clock, active-window title |
+| `plasmoids/` | Top bar and Start menu widgets: Start menu, Quick Settings, CPU/RAM meters, clock, active-window title |
 | `apps/settings` | Settings app (QML) and its shell helper |
 | `apps/taskmanager` | Task Manager (QML, KSysGuard models) |
 | `apps/setup` | Setup: the installer window, its root backend `twilightos-install` and the disk scanner `twilightos-disks` |

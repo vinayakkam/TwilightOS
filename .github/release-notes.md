@@ -1,7 +1,10 @@
 TwilightOS @VERSION@: Arch Linux with a reworked KDE Plasma 6 desktop that feels familiar to Windows users.
 
 **Highlights**
-- Dusk launcher, slim floating top bar, Quick Settings (Win+A), notifications, CPU/RAM monitor
+- **New start menu**: a landscape that can follow the time of day melts into your apps; drag favourites into order, right-click for more, and personalise it on the spot
+- **Themes**: seven looks that match the desktop, start menu and lock screen, or make and save your own with any picture and colour
+- **Redrawn app icons**, each with its own colour (or all in your accent colour)
+- Slim floating top bar, Quick Settings (Win+A), notifications, CPU/RAM monitor
 - Settings app with everything in-app: display, sound, Bluetooth, mouse and keyboard, network and VPN, accounts, privacy, time and language, accessibility
 - Task Manager (Ctrl+Shift+Esc), sign-out screen (Ctrl+Alt+Del), lock and sign-in screens with show-password
 - **Install next to Windows or another Linux**, use empty space, or erase the disk
@@ -12,7 +15,6 @@ TwilightOS @VERSION@: Arch Linux with a reworked KDE Plasma 6 desktop that feels
 - A daily notification when updates are ready, and a TwilightOS splash between sign-in and desktop
 - Clipboard history (Win+V), notifications (Win+N), and "Find a setting" jumps straight to the right page as you type
 - Display changes undo themselves after 15 seconds unless you keep them
-- Dark and light themes; the accent colour recolours the icons
 - About 900 MB of RAM and 0.0% CPU on an idle installed desktop (measured in a VM)
 
 **Install**
