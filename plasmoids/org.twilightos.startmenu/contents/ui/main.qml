@@ -127,17 +127,21 @@ PlasmoidItem {
         id: recentModel
     }
 
-    Kicker.RunnerModel {
-        id: runnerModel
-        appletInterface: root
-        mergeResults: true
-        query: root.query
-        runners: [
-            "krunner_services", "krunner_systemsettings", "calculator", "unitconverter",
-            "krunner_recentdocuments", "locations", "krunner_sessions", "krunner_powerdevil"
-        ]
+    // A new model for every new list of providers: changing "runners" on a live one leaves it
+    // without results.
+    Instantiator {
+        id: runnerHost
+        model: [JSON.stringify(root.runners)]
+        delegate: Kicker.RunnerModel {
+            required property string modelData
+            appletInterface: root
+            mergeResults: true
+            query: root.query
+            runners: JSON.parse(modelData)
+        }
     }
-    readonly property var results: runnerModel.count > 0 ? runnerModel.modelForRow(0) : null
+    readonly property var runnerModel: runnerHost.object
+    readonly property var results: runnerModel && runnerModel.count > 0 ? runnerModel.modelForRow(0) : null
 
     P5Support.DataSource {
         id: exec
@@ -244,6 +248,38 @@ PlasmoidItem {
 
         property int selected: 0
         property bool powerOpen: false
+        property bool pendingRun: false
+        // The search model doesn't say when it has finished: call it done when the text and the
+        // number of results have been still for a moment (longer while there are none).
+        property bool searching: false
+        property int waited: 0
+        function searchChanged() { searching = root.query !== ""; waited = 0; if (searching) settle.restart(); else settle.stop(); }
+        Timer {
+            id: settle
+            interval: 220
+            onTriggered: {
+                if ((!root.results || root.results.count === 0) && ++menu.waited < 5) { restart(); return; }
+                menu.searching = false;
+                if (menu.pendingRun) menu.runResult(0);
+            }
+        }
+        Connections {
+            target: root.results
+            ignoreUnknownSignals: true
+            function onCountChanged() { if (menu.searching) settle.restart(); }
+        }
+        // arrow keys: the result list while searching, otherwise the app grid
+        function move(dx, dy) {
+            if (root.query !== "") {
+                if (dy) selected = Math.max(0, Math.min(selected + dy, (root.results ? root.results.count : 1) - 1));
+                return dy !== 0;
+            }
+            if (!shelfGrid.keyed) { if (dy <= 0) return false; shelfGrid.keyed = true; shelfGrid.currentIndex = 0; return true; }
+            const to = shelfGrid.currentIndex + dx + dy * 5;
+            if (to < 0 && dy < 0) { shelfGrid.keyed = false; return true; }
+            if (to >= 0 && to < shelfGrid.count) shelfGrid.currentIndex = to;
+            return true;
+        }
 
         Connections {
             target: root
@@ -251,13 +287,22 @@ PlasmoidItem {
                 if (root.expanded) {
                     search.text = "";
                     menu.powerOpen = false;
+                    shelfGrid.keyed = false;
                     root.shelf = -1;
                     search.forceActiveFocus();
                 }
             }
         }
         function runResult(i) {
-            if (root.results && i >= 0 && i < root.results.count) {
+            pendingRun = false;
+            if (root.query === "") {
+                // Enter on the app grid starts the highlighted app
+                if (shelfGrid.keyed && shelfGrid.currentIndex >= 0) { root.shelfModel.trigger(shelfGrid.currentIndex, "", null); root.expanded = false; }
+                return;
+            }
+            // typed fast: what is listed may still belong to the last few letters, so wait
+            if (searching) { pendingRun = true; return; }
+            if (i >= 0 && i < root.results.count) {
                 root.results.trigger(i, "", null);
                 root.expanded = false;
             }
@@ -332,10 +377,14 @@ PlasmoidItem {
                             font.family: "Inter"
                             font.pixelSize: 14
                             clip: true
-                            onTextChanged: { root.query = text.trim(); menu.selected = 0; }
+                            onTextChanged: { root.query = text.trim(); menu.selected = 0; menu.pendingRun = false; shelfGrid.keyed = false; menu.searchChanged(); }
                             Keys.onEscapePressed: text ? text = "" : root.expanded = false
-                            Keys.onDownPressed: menu.selected = Math.min(menu.selected + 1, (root.results ? root.results.count : 1) - 1)
-                            Keys.onUpPressed: menu.selected = Math.max(menu.selected - 1, 0)
+                            Keys.onDownPressed: menu.move(0, 1)
+                            Keys.onUpPressed: menu.move(0, -1)
+                            Keys.onLeftPressed: (e) => e.accepted = root.query === "" && menu.move(-1, 0)
+                            Keys.onRightPressed: (e) => e.accepted = root.query === "" && menu.move(1, 0)
+                            // Tab switches between Favourites and All apps
+                            Keys.onTabPressed: { root.shelf = root.shelf < 0 ? 0 : -1; }
                             Keys.onReturnPressed: menu.runResult(menu.selected)
                             Keys.onEnterPressed: menu.runResult(menu.selected)
                             Text {
@@ -509,6 +558,9 @@ PlasmoidItem {
                     // ---- shelf grid ----
                     GridView {
                         id: shelfGrid
+                        property bool keyed: false      // moved into with the arrow keys
+                        currentIndex: 0
+                        onModelChanged: { if (keyed) currentIndex = 0; }
                         anchors.fill: parent
                         visible: root.query === ""
                         clip: true
@@ -524,6 +576,7 @@ PlasmoidItem {
                             height: shelfGrid.cellHeight
                             iconSource: model.decoration
                             label: model.display
+                            focused: shelfGrid.keyed && GridView.isCurrentItem
                             pinned: root.shelf >= 0 && root.isPinned(model.favoriteId)
                             onActivated: { root.shelfModel.trigger(index, "", null); root.expanded = false; }
                             onContext: root.togglePin(model.favoriteId)
@@ -601,8 +654,8 @@ PlasmoidItem {
                         }
                         Text {
                             anchors.centerIn: parent
-                            visible: !runnerModel.querying && (!root.results || root.results.count === 0)
-                            text: i18n("Nothing found")
+                            visible: !root.results || root.results.count === 0
+                            text: menu.searching ? i18n("Searching…") : i18n("Nothing found")
                             color: root.subtext
                             font.family: "Inter"
                         }
@@ -683,7 +736,8 @@ PlasmoidItem {
         property bool pinned: false
         signal activated()
         signal context()
-        readonly property bool hot: bbArea.containsMouse
+        property bool focused: false
+        readonly property bool hot: bbArea.containsMouse || focused
         Rectangle {
             id: disc
             width: 68; height: 68
