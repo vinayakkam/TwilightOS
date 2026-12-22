@@ -20,6 +20,9 @@
 /etc/systemd/system/sysinit.target.wants/systemd-timesyncd.service   /usr/lib/systemd/system/systemd-timesyncd.service
 /etc/systemd/system/dbus-org.freedesktop.timesync1.service           /usr/lib/systemd/system/systemd-timesyncd.service
 
+# Daily "updates are ready" notification (not in the live session)
+/etc/systemd/user/timers.target.wants/twilightos-update-check.timer   ../twilightos-update-check.timer
+
 # RAM: Plasma starts these as systemd user units, which ignore ~/.config/autostart.
 # Masked: accessibility daemon (re-enable: systemctl --user unmask plasma-kaccess),
 # X11-only tray/menu bridges, and KDE Connect's login autostart (it still starts on use).

@@ -33,6 +33,7 @@ file_permissions=(
   ["/usr/local/bin/twilightos-settings"]="0:0:755"
   ["/usr/local/bin/twilightos-settings-helper"]="0:0:755"
   ["/usr/local/bin/twilightos-settings-pages"]="0:0:755"
+  ["/usr/local/bin/twilightos-update-check"]="0:0:755"
   ["/usr/local/bin/twilightos-settings-root"]="0:0:755"
   ["/usr/local/bin/twilightos-wifi"]="0:0:755"
   ["/usr/local/bin/twilightos-taskmanager"]="0:0:755"

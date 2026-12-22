@@ -1,0 +1,11 @@
+[Unit]
+Description=Tell the user when TwilightOS updates are ready
+# the live session can't keep updates
+ConditionPathExists=!/run/archiso
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/twilightos-update-check
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=15min

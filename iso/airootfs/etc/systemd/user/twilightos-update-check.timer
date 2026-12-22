@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily check for TwilightOS updates
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+# never while the desktop is still starting
+RandomizedDelaySec=20min
+OnStartupSec=10min
+
+[Install]
+WantedBy=timers.target
