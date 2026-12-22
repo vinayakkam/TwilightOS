@@ -556,7 +556,7 @@ def set_printers(key, args):
     if key == "default":
         return ok() if run("lpoptions", "-d", name)[0] == 0 else fail("Could not set default")
     if key == "test":
-        code = run("lp", "-d", name, "/usr/share/cups/data/testprint")[0]
+        code = run("lp", "-d", name, "/usr/share/cups/data/default-testpage.pdf")[0]
         return ok("Test page sent") if code == 0 else fail("Could not print")
     if key in ("add", "remove"):
         code, _, err = run("pkexec", ROOT_HELPER, "printer-" + key, name, timeout=120)
