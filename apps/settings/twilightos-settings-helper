@@ -166,7 +166,7 @@ dnd-set)
         kwriteconfig6 --file plasmanotifyrc --group DoNotDisturb --key Until --delete
     fi
     ;;
-bright-set)      brightnessctl -q set "$1%" ;;
+bright-set)      brightnessctl -q set "$([ "$1" -lt 3 ] && echo 3 || echo "$1")%" ;;   # 0 is a black screen on some laptops
 dark-set)
     if [ "$1" = on ]; then apply_scheme Twilight; else apply_scheme TwilightLight; fi
     ;;
