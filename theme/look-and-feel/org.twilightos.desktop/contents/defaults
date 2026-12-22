@@ -18,8 +18,9 @@ theme=Breeze
 [kcminputrc][Mouse]
 cursorTheme=breeze_cursors
 
-[KSplash]
-Theme=org.kde.breeze.desktop
+[ksplashrc][KSplash]
+Engine=KSplashQML
+Theme=org.twilightos.desktop
 
 [Wallpaper]
 Image=Twilight
