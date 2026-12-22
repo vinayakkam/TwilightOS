@@ -265,7 +265,18 @@ EOF
     printf 'Section "InputClass"\n  Identifier "keyboard"\n  MatchIsKeyboard "on"\n  Option "XkbLayout" "%s"\nEndSection\n' "$KEYMAP" \
         > "$TARGET/etc/X11/xorg.conf.d/00-keyboard.conf"
     arch-chroot "$TARGET" locale-gen >/dev/null
-    arch-chroot "$TARGET" hwclock --systohc 2>/dev/null || true
+    # Windows keeps the PC clock in local time; follow it so neither system shows the wrong time
+    local windows=0 others
+    others=$(os-prober 2>/dev/null || true)
+    if [[ "$others" == *Windows* ]] || [[ -n "$(blkid -t TYPE=BitLocker -o device || true)" ]]; then windows=1; fi
+    if (( windows )); then arch-chroot "$TARGET" hwclock --systohc --localtime 2>/dev/null || true
+    else arch-chroot "$TARGET" hwclock --systohc --utc 2>/dev/null || true; fi
+
+    # Wi-Fi networks joined during setup come along
+    if compgen -G "/etc/NetworkManager/system-connections/*.nmconnection" >/dev/null; then
+        install -d -m700 "$TARGET/etc/NetworkManager/system-connections"
+        install -m600 /etc/NetworkManager/system-connections/*.nmconnection "$TARGET/etc/NetworkManager/system-connections/"
+    fi
 
     progress 78 "Creating your account"
     arch-chroot "$TARGET" useradd -m -G wheel,audio,video -s /bin/bash -c "$FULLNAME" "$USERNAME"
