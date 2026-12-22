@@ -7,6 +7,7 @@
 #   printer-add <name>          add a network printer found by CUPS (driverless IPP)
 #   printer-remove <name>
 #   add-locale <xx_YY>          build a locale for regional formats
+#   update                      install all system updates
 #   install-wine                Wine for Windows apps (downloads ~300 MB)
 set -eu
 [ "$(id -u)" = 0 ] || { echo "run through pkexec" >&2; exit 1; }
@@ -44,6 +45,18 @@ printer-add)
     [ -n "$uri" ] || uri=$(lpinfo -v 2>/dev/null | awk -v n="$arg" 'index($2, n) {print $2; exit}')
     [ -n "$uri" ] || { echo "Printer not found on the network" >&2; exit 2; }
     lpadmin -p "$arg" -E -v "$uri" -m everywhere
+    ;;
+update)
+    # A service of its own: closing Settings, or even signing out, must not cut pacman off
+    # half way. New signing keys come first, or a long unused PC would reject every package.
+    log=/run/twilightos-update.log
+    : > "$log"; chmod 644 "$log"
+    if ! systemd-run --quiet --wait --collect --unit=twilightos-update \
+        -p StandardOutput="append:$log" -p StandardError="append:$log" \
+        /bin/sh -c 'pacman -Sy --noconfirm --needed archlinux-keyring && pacman -Su --noconfirm'; then
+        grep -m1 '^error:' "$log" >&2 || echo "The update didn't finish. Details: $log" >&2
+        exit 1
+    fi
     ;;
 install-wine)
     # a full -Syu: installing on top of an old package list (-Sy only) can break Arch

@@ -1315,22 +1315,73 @@ def set_wine(key, args):
     return ok("Windows app support is installed") if code == 0 else fail(err.strip().splitlines()[-1] if err.strip() else "Cancelled")
 
 
-# ------------------------------------------------------------------ wi-fi
-def set_wifi(key, args):
-    if key != "connect":
+# --------------------------------------------------------------- updates
+UPDATE_LOG = "/run/twilightos-update.log"
+
+
+def _update_running():
+    return out("systemctl", "is-active", "twilightos-update.service") in ("active", "activating")
+
+
+def get_updates(arg):
+    """arg "check": ask the servers (slow). arg "progress": only how far an update is."""
+    res = {"running": _update_running(), "live": os.path.isdir("/run/archiso"),
+           # the running kernel's modules are gone once a newer kernel is installed
+           "restart": not os.path.isdir("/usr/lib/modules/" + os.uname().release)}
+    if res["running"]:
+        step = ""
+        try:
+            with open(UPDATE_LOG, errors="replace") as f:
+                for line in f:
+                    m = re.match(r"\((\d+)/(\d+)\) (\w+) (\S+)", line)
+                    if m:
+                        step = "%s %s (%s of %s)" % (m[3].capitalize(), m[4].rstrip("."), m[1], m[2])
+                    elif line.startswith(":: "):
+                        step = line[3:].strip().rstrip(".")
+        except OSError:
+            pass
+        res["step"] = step or "Starting"
+    if arg == "progress":
+        return res
+    last = ""
+    try:
+        with open("/var/log/pacman.log", errors="replace") as f:
+            for line in f:
+                if "starting full system upgrade" in line:
+                    last = line[1:17].replace("T", " ")
+    except OSError:
+        pass
+    res["last"] = last
+    if arg != "check" or res["running"]:
+        return res
+    code, text, err = run("checkupdates", "--nocolor", timeout=90)
+    if code not in (0, 2):          # 2: nothing to update
+        return dict(res, error="Couldn't reach the update servers. Check your internet connection.")
+    pk = [l.split() for l in text.splitlines()]
+    res["packages"] = [{"name": p[0], "old": p[1], "new": p[3]} for p in pk if len(p) >= 4]
+    apps = out("flatpak", "remote-ls", "--updates", "--app", "--columns=name", timeout=60) if have("flatpak") else ""
+    res["apps"] = [a for a in apps.splitlines() if a.strip()]
+    return res
+
+
+def set_updates(key, args):
+    if key != "install":
         return fail("unknown")
-    ssid = args[0]
-    pw = read_secret(args[1]) if len(args) > 1 and args[1] else ""
-    cmd = ["nmcli"] + (["--ask"] if pw else []) + ["dev", "wifi", "connect", ssid]
-    code, o, err = run(*cmd, inp=(pw + "\n") if pw else None, timeout=60)
-    if code == 0:
-        return ok("Connected to " + ssid)
-    return fail("Couldn't connect. Check the password and try again." if pw else (err.strip() or "Couldn't connect"))
+    if os.path.isdir("/run/archiso"):
+        return fail("Install TwilightOS first: the live session forgets updates")
+    code, _, err = run("pkexec", ROOT_HELPER, "update", timeout=7200)
+    if code in (126, 127):
+        return fail("Cancelled")
+    if code != 0:
+        return fail(err.strip().splitlines()[-1] if err.strip() else "The update didn't finish")
+    if have("flatpak"):
+        run("flatpak", "update", "-y", "--noninteractive", timeout=3600)
+    return ok("TwilightOS is up to date")
 
 
 # =================================================================== main
 PAGES = {
-    "wifi": (lambda a: {}, set_wifi),
+    "updates": (get_updates, set_updates),
     "wine": (get_wine, set_wine),
     "about": (get_about, set_about), "display": (get_display, set_display), "sound": (get_sound, set_sound),
     "notifications": (get_notifications, set_notifications), "power": (get_power, set_power),

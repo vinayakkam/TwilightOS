@@ -24,6 +24,8 @@ sudo
 # --- Filesystems & disk tools ---
 arch-install-scripts
 btrfs-progs
+fakeroot
+pacman-contrib
 snapper
 dosfstools
 e2fsprogs
