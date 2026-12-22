@@ -13,6 +13,7 @@ mkinitcpio
 mkinitcpio-archiso
 syslinux
 grub
+power-profiles-daemon
 efibootmgr
 edk2-shell
 memtest86+
