@@ -186,6 +186,15 @@ QQC2.ApplicationWindow {
         }
     }
 
+    // ---------------- keep these display settings? ----------------
+    // A mode the screen can't show would leave you with a black screen, so changes undo
+    // themselves unless they are confirmed.
+    property var undoDisplay: null      // function that restores the old setting
+    property int undoLeft: 0
+    function askKeep(undo) { undoDisplay = undo; undoLeft = 15; }
+    function revertDisplay() { const f = undoDisplay; undoDisplay = null; if (f) f(); }
+    Timer { interval: 1000; repeat: true; running: app.undoDisplay !== null; onTriggered: if (--app.undoLeft <= 0) app.revertDisplay() }
+
     // ---------------- toast ----------------
     property string toastText: ""
     property bool toastError: false
@@ -1361,6 +1370,9 @@ QQC2.ApplicationWindow {
         SubPage {
             id: disp
             pageId: "display"
+            function change(key, name, value, old) {
+                set(key, [name, value], j => { if (j.ok) app.askKeep(() => disp ? disp.set(key, [name, old]) : app.pset("display", key, [name, old])); });
+            }
             Loading { visible: !disp.loaded }
             Note { visible: disp.loaded && (disp.d.outputs || []).length === 0; text: "No display information is available." }
             Repeater {
@@ -1377,7 +1389,7 @@ QQC2.ApplicationWindow {
                         Pick {
                             options: (o.sizes || []).map(s => [s.size, s.size.replace("x", " × ")])
                             current: o.size
-                            onPicked: (v) => { const s = o.sizes.find(x => x.size === v); if (s) disp.set("mode", [o.name, s.rates[0].id]); }
+                            onPicked: (v) => { const s = o.sizes.find(x => x.size === v); if (s) disp.change("mode", o.name, s.rates[0].id, o.modeId); }
                         }
                     }
                     Setting {
@@ -1385,7 +1397,7 @@ QQC2.ApplicationWindow {
                         Pick {
                             options: cur.rates.map(r => [r.id, r.hz.toFixed(r.hz % 1 ? 2 : 0) + " Hz"])
                             current: o.modeId
-                            onPicked: (v) => disp.set("mode", [o.name, v])
+                            onPicked: (v) => disp.change("mode", o.name, v, o.modeId)
                         }
                     }
                     Setting {
@@ -1405,7 +1417,7 @@ QQC2.ApplicationWindow {
                         Pick {
                             options: [["normal", "Landscape"], ["left", "Portrait"], ["right", "Portrait (flipped)"], ["inverted", "Landscape (flipped)"]]
                             current: o.rotation
-                            onPicked: (v) => disp.set("rotation", [o.name, v])
+                            onPicked: (v) => disp.change("rotation", o.name, v, o.rotation)
                         }
                     }
                     Setting {
@@ -2297,6 +2309,44 @@ QQC2.ApplicationWindow {
     }
 
     // wallpaper from any picture
+    // ---------------- keep these display settings? ----------------
+    Rectangle {
+        anchors.fill: parent
+        visible: app.undoDisplay !== null
+        color: Qt.rgba(0, 0, 0, 0.5)
+        z: 50
+        onVisibleChanged: if (visible) keepBtn.forceActiveFocus()
+        MouseArea { anchors.fill: parent; hoverEnabled: true }
+        Rectangle {
+            anchors.centerIn: parent
+            width: 420
+            implicitHeight: keepCol.implicitHeight + 44
+            radius: 12
+            color: app.base
+            border.color: app.border
+            ColumnLayout {
+                id: keepCol
+                anchors.left: parent.left; anchors.right: parent.right
+                anchors.margins: 22
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 10
+                Label { text: "Keep these display settings?"; font.pixelSize: 17; font.weight: Font.DemiBold }
+                Sub { text: "Going back to the old ones in " + app.undoLeft + " seconds."; font.pixelSize: 13 }
+                RowLayout {
+                    Layout.topMargin: 8
+                    Layout.alignment: Qt.AlignRight
+                    spacing: 8
+                    Button { text: "Revert"; onClicked: app.revertDisplay() }
+                    Button { id: keepBtn; text: "Keep changes"; primary: true; onClicked: app.undoDisplay = null }
+                }
+            }
+        }
+    }
+    // Ctrl+F finds a setting; Esc or Alt+Left goes back
+    Shortcut { sequence: StandardKey.Find; onActivated: findField.forceActiveFocus() }
+    Shortcut { sequences: ["Escape", "Alt+Left"]; enabled: app.sub !== "" && app.undoDisplay === null; onActivated: app.sub = "" }
+    Shortcut { sequence: "Escape"; enabled: app.undoDisplay !== null; onActivated: app.revertDisplay() }
+
     Dialogs.FileDialog {
         id: wallpaperDialog
         nameFilters: ["Pictures (*.jpg *.jpeg *.png *.webp)"]
