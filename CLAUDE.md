@@ -160,6 +160,20 @@ Round of 2026-12 (multi-OS, Wi-Fi, live colours, smaller ISO):
 - Splash: `theme/look-and-feel/.../contents/splash/Splash.qml`, chosen in `theme/xdg/ksplashrc`.
 - Simulated Wi-Fi in the VM: `modprobe mac80211_hwsim` + hostapd (`out/vmtools/fakewifi.sh`).
 
+Start menu and themes (2026-12-23):
+- Backgrounds: `theme/wallpapers/render.py` paints 5 scenes x 4 times of day (numpy + Pillow, venv at
+  `D:\Dev\py-render`; about a minute each, 1.3 GB per job; `--width 800` for drafts). They go to
+  `/usr/share/twilightos/scenes/<scene>-<time>.jpg` and are used by the desktop, lock screen, start
+  menu and Settings alike. The times for "follow the clock" are in the helper's `scene_file`, the
+  menu's `partOfDay` and Settings' `sceneFile`: change all three together.
+- Themes = light/dark + accent + background, never icons. Built-in ones are in the helper (`theme`)
+  and in Settings (`app.themes`). The user's own: `~/.config/twilightos/themes/custom-N`, pictures
+  copied to `~/.local/share/twilightos/theme-pictures`.
+- Settings runs with `qml --apptype widget`: without it QtQuick.Dialogs falls back to its own crude
+  file and colour dialogs. Qt always opens them in the tree view, hence the icon sizes in kdeglobals.
+- KDE's wallpaper plugin cuts a path at `#`: `set_wallpaper` passes a plainly named link instead.
+- Two icon sets from `theme/icons/generate.mjs`: TwilightOS-Colour (default) and TwilightOS (accent).
+
 Open:
 - Owner said "rewrite cmd": unclear; ask what they mean.
 - Old Rust install on C: (C:/Users/User/.cargo and .rustup, ~3.3 GB): owner hasn't
