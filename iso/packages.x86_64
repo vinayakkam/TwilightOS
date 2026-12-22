@@ -14,6 +14,7 @@ mkinitcpio-archiso
 syslinux
 grub
 power-profiles-daemon
+os-prober
 efibootmgr
 edk2-shell
 memtest86+

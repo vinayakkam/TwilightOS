@@ -293,6 +293,14 @@ EOF
         -e 's/^GRUB_GFXMODE=.*/GRUB_GFXMODE=1920x1080,1600x900,1366x768,auto/' \
         "$TARGET/etc/default/grub"
     grep -q '^GRUB_THEME=' "$TARGET/etc/default/grub" || echo 'GRUB_THEME="/boot/grub/themes/twilightos/theme.txt"' >> "$TARGET/etc/default/grub"
+    # "TwilightOS", not "TwilightOS Linux", in the boot menu
+    sed -i 's/OS="${GRUB_DISTRIBUTOR} Linux"/OS="${GRUB_DISTRIBUTOR}"/' "$TARGET/etc/grub.d/10_linux"
+    # drop GRUB's "(EFI BootNext)" entries: they repeat every system and firmware device
+    echo 'GRUB_DISABLE_BOOTNEXT=true' >> "$TARGET/etc/default/grub"
+    # list the other systems on this PC (any disk) in the boot menu, also after kernel updates
+    sed -i '/^#\?GRUB_DISABLE_OS_PROBER=/d' "$TARGET/etc/default/grub"
+    echo 'GRUB_DISABLE_OS_PROBER=false' >> "$TARGET/etc/default/grub"
+    if [[ -n "$others" ]]; then sed -i 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=10/' "$TARGET/etc/default/grub"; fi
     if (( uefi )); then
         arch-chroot "$TARGET" grub-install --target=x86_64-efi --efi-directory=/efi --bootloader-id=TwilightOS --no-nvram --recheck >/dev/null
         register_boot_entry
