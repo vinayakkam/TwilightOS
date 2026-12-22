@@ -934,7 +934,7 @@ QQC2.ApplicationWindow {
                     }
                     Setting {
                         icon: "airplane-mode"; title: "Airplane mode"; subtitle: "Stop all wireless communication"
-                        Toggle { on: app.net.wifi === "disabled" && app.bt !== "on"; onToggled: (v) => sh.run("airplane-set " + (v ? "on" : "off"), () => { app.refresh("net"); app.refresh("bt"); }) }
+                        Toggle { on: app.net.airplane === "on"; onToggled: (v) => sh.run("airplane-set " + (v ? "on" : "off"), () => { app.refresh("net"); app.refresh("bt"); }) }
                     }
                     Heading { text: "Available networks"; visible: app.net.wifi === "enabled" }
                     Sub {

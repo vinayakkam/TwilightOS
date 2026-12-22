@@ -56,17 +56,19 @@ sysinfo)
     echo "plasma=$(plasmashell --version 2>/dev/null | awk '{print $2}')"
     ;;
 net-status)
+    echo "airplane=$(airplane)"
     echo "wifi=$(nmcli radio wifi 2>/dev/null)"
     echo "wwan=$(nmcli radio wwan 2>/dev/null)"
     c=$(nmcli -t -f TYPE,STATE,CONNECTION dev 2>/dev/null | grep ':connected:' | head -n1)
     echo "type=$(echo "$c" | cut -d: -f1)"
     echo "connection=$(echo "$c" | cut -d: -f3-)"
     ;;
-wifi-list)
-    nmcli -t -f IN-USE,SIGNAL,SECURITY,SSID dev wifi list 2>/dev/null | awk -F: '$4 != "" && !seen[$4]++' | head -n 12
+wifi-set)
+    nmcli radio wifi "$1"
+    [ "$1" = on ] && kwriteconfig6 --file twilightosrc --group Network --key Airplane false
     ;;
-wifi-set)        nmcli radio wifi "$1" ;;
 airplane-set)
+    kwriteconfig6 --file twilightosrc --group Network --key Airplane "$([ "$1" = on ] && echo true || echo false)"
     if [ "$1" = on ]; then nmcli radio all off; rfkill block bluetooth 2>/dev/null
     else nmcli radio all on; rfkill unblock bluetooth 2>/dev/null; fi
     ;;
@@ -135,6 +137,7 @@ open)            setsid -f "$@" >/dev/null 2>&1 ;;
 # ---------------- Quick Settings ----------------
 qs-status)
     # everything Quick Settings shows, in one call
+    echo "airplane=$(airplane)"
     echo "wifi=$(nmcli radio wifi 2>/dev/null)"
     c=$(nmcli -t -f TYPE,STATE,CONNECTION dev 2>/dev/null | grep ':connected:' | head -n1)
     echo "type=$(echo "$c" | cut -d: -f1)"

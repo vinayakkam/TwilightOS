@@ -516,8 +516,8 @@ PlasmoidItem {
             Tile {
                 iconName: "airplane-mode"
                 label: i18n("Airplane mode")
-                on: root.st.wifi === "disabled" && root.st.bt !== "on"
-                onToggled: (value) => { root.set("wifi", value ? "disabled" : "enabled"); root.act("airplane-set " + (value ? "on" : "off")); }
+                on: root.st.airplane === "on"
+                onToggled: (value) => { root.set("airplane", value ? "on" : "off"); root.set("wifi", value ? "disabled" : "enabled"); root.act("airplane-set " + (value ? "on" : "off")); }
             }
             Tile {
                 iconName: "weather-clear-night"
