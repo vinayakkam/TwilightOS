@@ -1223,6 +1223,46 @@ QQC2.ApplicationWindow {
 
                 // ===== Update =====
                 Page {
+                    QtObject {
+                        id: upd
+                        property var s: ({})
+                        property string state: ""       // "", "checking", "installing"
+                        property var packages: []
+                        property var apps: []
+                        property bool checked: false
+                        readonly property bool busy: state !== ""
+                        readonly property bool restart: !!s.restart
+                        readonly property int count: packages.length + apps.length
+                        readonly property string title: state === "installing" ? "Installing updates…" : state === "checking" ? "Checking for updates…"
+                                                      : count > 0 ? count + (count === 1 ? " update available" : " updates available")
+                                                      : restart ? "Restart to finish updating" : checked ? "You're up to date" : "TwilightOS Update"
+                        readonly property string detail: state === "installing" ? (s.step || "Starting") + ". You can keep using the PC, but don't turn it off."
+                                                       : s.error ? s.error : s.live ? "This is the live session. Updates are kept once TwilightOS is installed."
+                                                       : s.last ? "Last updated " + s.last : "The system and your apps, straight from Arch Linux and Flathub"
+                        function check() {
+                            state = "checking";
+                            app.pget("updates", "check", j => { state = j.running ? "installing" : ""; s = j; packages = j.packages || []; apps = j.apps || []; checked = !j.error && !j.running; });
+                        }
+                        function install() {
+                            state = "installing"; s = Object.assign({}, s, { step: "" });
+                            app.pset("updates", "install", [], j => {
+                                state = "";
+                                if (j.ok) { packages = []; apps = []; checked = true; }
+                                app.pget("updates", "", r => s = r);
+                            });
+                        }
+                    }
+                    // also picks up an update that was started before this window was opened
+                    Timer {
+                        interval: 1500; repeat: true; triggeredOnStart: true
+                        running: app.page === "update" && upd.state !== "checking" && (upd.state === "installing" || upd.s.last === undefined)
+                        onTriggered: app.pget("updates", upd.state === "installing" ? "progress" : "", j => {
+                            if (upd.state === "installing" && !j.running && !upd.s.running) return;     // password prompt still open
+                            const was = upd.state === "installing" && upd.s.running && !j.running;
+                            upd.s = Object.assign({ last: "" }, upd.s, j);
+                            if (j.running) upd.state = "installing"; else if (was) { upd.state = ""; upd.packages = []; upd.apps = []; }
+                        })
+                    }
                     Rectangle {
                         Layout.fillWidth: true
                         implicitHeight: 110
@@ -1236,15 +1276,40 @@ QQC2.ApplicationWindow {
                             Kirigami.Icon { source: "system-software-update"; Layout.preferredWidth: 52; Layout.preferredHeight: 52 }
                             ColumnLayout {
                                 spacing: 2
-                                Label { text: "TwilightOS Update"; font.pixelSize: 18; font.weight: Font.DemiBold }
-                                Sub { text: "Apps and system updates are installed with Discover" }
+                                Layout.fillWidth: true
+                                Label { text: upd.title; font.pixelSize: 18; font.weight: Font.DemiBold; Layout.fillWidth: true }
+                                Sub { text: upd.detail; Layout.fillWidth: true; wrapMode: Text.WordWrap; maximumLineCount: 2 }
                             }
-                            Item { Layout.fillWidth: true }
-                            Button { text: "Check for updates"; primary: true; onClicked: app.open("plasma-discover --mode update") }
+                            Spinner { visible: upd.busy; color: app.accent; Layout.preferredWidth: 22; Layout.preferredHeight: 22 }
+                            // one button, so the keyboard stays on it from checking to installing
+                            Button {
+                                enabled: !upd.busy
+                                opacity: enabled ? 1 : 0.45
+                                text: upd.count > 0 ? "Update now" : "Check for updates"
+                                primary: upd.count > 0 || !upd.restart
+                                onClicked: if (upd.busy) return; else if (upd.count > 0) upd.install(); else upd.check()
+                            }
+                            Button { visible: !upd.busy && upd.restart; text: "Restart"; primary: upd.count === 0; onClicked: app.open("qdbus6 org.kde.LogoutPrompt /LogoutPrompt promptReboot") }
                         }
                     }
-                    Setting { icon: "edit-undo"; title: "Snapshots"; subtitle: "Btrfs snapshots are taken with Snapper before updates (after install)"; chevron: false }
+                    Setting { icon: "edit-undo"; title: "Snapshots"; subtitle: "A snapshot of the system is kept from before each update (the last 10)"; chevron: false }
+                    Setting { icon: "system-software-install"; title: "Get apps"; subtitle: "Browse and install apps in Discover"; chevron: true; onClicked: app.open("plasma-discover") }
                     Setting { icon: "help-about"; title: "About TwilightOS"; subtitle: (app.sys.product || "TwilightOS") + " " + (app.sys.version || ""); chevron: true; onClicked: app.page = "system" }
+                    Heading { text: "What's new"; visible: upd.count > 0 }
+                    Repeater {
+                        model: upd.apps
+                        delegate: Setting { required property var modelData; icon: "view-app-grid"; title: modelData; subtitle: "App"; chevron: false }
+                    }
+                    Repeater {
+                        model: upd.packages
+                        delegate: RowLayout {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 18; Layout.rightMargin: 18
+                            Label { text: modelData.name; font.pixelSize: 13; Layout.fillWidth: true }
+                            Sub { text: modelData.old + "  →  " + modelData.new }
+                        }
+                    }
                 }
             }
         }
