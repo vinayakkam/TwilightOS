@@ -1104,7 +1104,7 @@ QQC2.ApplicationWindow {
                         title: "Dock behaviour"
                         subtitle: "How the dock reacts to windows"
                         Repeater {
-                            model: [["always", "none", "Always show"], ["autohide", "autohide", "Auto-hide"], ["dodge", "dodgewindows", "Move out of the way (experimental)"]]
+                            model: [["always", "none", "Always show"], ["autohide", "autohide", "Auto-hide"], ["dodge", "dodgewindows", "Move out of the way"]]
                             delegate: Choice {
                                 required property var modelData
                                 text: modelData[2]
@@ -1115,7 +1115,7 @@ QQC2.ApplicationWindow {
                     }
                     Setting { icon: "view-app-grid"; title: "Pinned apps"; subtitle: "Drag apps onto the dock to pin them; right-click a dock icon to unpin"; chevron: false }
                     Heading { text: "Search" }
-                    Setting { icon: "system-search"; title: "Search shortcut"; subtitle: "Meta+Space or start typing on the desktop. Choose what search finds"; chevron: true; onClicked: app.go("search") }
+                    Setting { icon: "system-search"; title: "Search shortcut"; subtitle: "Meta+Space, or start typing on the desktop. Choose what search finds"; chevron: true; onClicked: app.go("search") }
                     Setting { icon: "preferences-desktop-effects"; title: "Hot corners and gestures"; subtitle: "Top-left corner opens Overview"; chevron: true; onClicked: app.go("corners") }
                 }
 
@@ -1142,7 +1142,6 @@ QQC2.ApplicationWindow {
                             onClicked: if (!wineRow.busy) { wineRow.busy = true; app.pset("wine", "install", [], j => { wineRow.busy = false; wineRow.installed = !!j.ok; }); }
                         }
                     }
-                    Setting { icon: "preferences-desktop-filetype-association"; title: "File associations"; chevron: true; onClicked: app.go("defaults") }
                 }
 
                 // ===== Accounts =====
@@ -2033,7 +2032,7 @@ QQC2.ApplicationWindow {
         SubPage {
             id: se
             pageId: "search"
-            Setting { icon: "system-search"; title: "Start typing on the desktop to search"; subtitle: "Or press Alt+Space anywhere"
+            Setting { icon: "system-search"; title: "Start typing on the desktop to search"; subtitle: "Or press Meta+Space anywhere"
                 Toggle { on: !!se.d.typeToSearch; onToggled: (v) => se.set("typeToSearch", [v]) } }
             Heading { text: "What search finds" }
             Repeater {
