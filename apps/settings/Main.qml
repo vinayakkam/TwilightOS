@@ -797,7 +797,7 @@ QQC2.ApplicationWindow {
                             from: 0; to: 100; stepSize: 1
                             value: app.volume
                             Layout.preferredWidth: 220
-                            onMoved: { app.volume = value; sh.run("vol-set " + Math.round(value)); }
+                            onMoved: { app.volume = Math.round(value); level.send("vol-set", Math.round(value)); }
                         }
                         Label { text: app.volume + "%"; Layout.preferredWidth: 42; font.pixelSize: 13 }
                         Button { text: app.muted ? "Unmute" : "Mute"; onClicked: sh.run("mute-toggle", () => app.refresh("sound")) }
@@ -809,7 +809,7 @@ QQC2.ApplicationWindow {
                             from: 0; to: 100; stepSize: 1
                             value: +app.mic.mic || 0
                             Layout.preferredWidth: 220
-                            onMoved: sh.run("mic-set " + Math.round(value))
+                            onMoved: { app.mic = Object.assign({}, app.mic, { mic: Math.round(value) }); level.send("mic-set", Math.round(value)); }
                         }
                         Label { text: (+app.mic.mic || 0) + "%"; Layout.preferredWidth: 42; font.pixelSize: 13 }
                     }
