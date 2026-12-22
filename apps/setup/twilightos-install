@@ -6,6 +6,13 @@
 #       --hostname pc --timezone Asia/Kolkata --locale en_US.UTF-8 --keymap us
 #       (password on stdin, one line)
 #
+# --mode says how to use the disk (default erase):
+#   erase                               the whole disk
+#   free   --start S --end E            unused space, sectors from --list-disks
+#   shrink --part /dev/sda3 --give N    make that NTFS/ext4 partition N bytes smaller and
+#                                       install into the space it gives up
+# free and shrink keep every other partition, and share the disk's EFI partition.
+#
 # The install itself runs in the background; progress is written to
 #   /run/twilightos-install/progress   as "percent|message"  (percent -1 = failed)
 # and the full log to /run/twilightos-install/install.log
@@ -23,6 +30,7 @@ fi
 
 # ---------------------------------------------------------------- arguments
 DISK="" USERNAME="" FULLNAME="" HOSTNAME_="twilightos" TIMEZONE="UTC" LOCALE="en_US.UTF-8" KEYMAP="us"
+MODE=erase START="" END="" PART="" GIVE=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --disk) DISK=$2; shift 2 ;;
@@ -32,6 +40,11 @@ while [[ $# -gt 0 ]]; do
         --timezone) TIMEZONE=$2; shift 2 ;;
         --locale) LOCALE=$2; shift 2 ;;
         --keymap) KEYMAP=$2; shift 2 ;;
+        --mode) MODE=$2; shift 2 ;;
+        --start) START=$2; shift 2 ;;
+        --end) END=$2; shift 2 ;;
+        --part) PART=$2; shift 2 ;;
+        --give) GIVE=$2; shift 2 ;;
         *) echo "unknown option $1" >&2; exit 2 ;;
     esac
 done
@@ -40,6 +53,17 @@ done
 [[ "$USERNAME" =~ ^[a-z_][a-z0-9_-]{0,30}$ ]] || { echo "bad user name" >&2; exit 2; }
 [[ "$HOSTNAME_" =~ ^[A-Za-z0-9-]{1,63}$ ]] || { echo "bad computer name" >&2; exit 2; }
 [[ -f "/usr/share/zoneinfo/$TIMEZONE" ]] || { echo "bad time zone" >&2; exit 2; }
+case "$MODE" in
+    erase) ;;
+    free) [[ "$START" =~ ^[0-9]+$ && "$END" =~ ^[0-9]+$ && "$END" -gt "$START" ]] || { echo "bad free space" >&2; exit 2; } ;;
+    shrink)
+        [[ -b "$PART" && "/dev/$(lsblk -dno PKNAME "$PART")" == "$DISK" ]] || { echo "not a partition of $DISK: $PART" >&2; exit 2; }
+        [[ "$GIVE" =~ ^[0-9]+$ && "$GIVE" -ge $((20 * 1024 ** 3)) ]] || { echo "TwilightOS needs at least 20 GB" >&2; exit 2; } ;;
+    *) echo "unknown mode $MODE" >&2; exit 2 ;;
+esac
+if [[ "$MODE" != erase ]]; then
+    [[ -d /sys/firmware/efi && "$(lsblk -dno PTTYPE "$DISK")" == gpt ]] || { echo "installing next to another system needs UEFI and a GPT disk" >&2; exit 2; }
+fi
 IFS= read -r PASSWORD || true
 [[ -n "$PASSWORD" ]] || { echo "empty password" >&2; exit 2; }
 
@@ -51,21 +75,8 @@ unset PASSWORD
 echo "0|Starting" > "$STATE/progress"
 
 # ---------------------------------------------------------------- the install (background)
-install_system() {
-    progress() { echo "$1|$2" > "$STATE/progress"; echo "== $1% $2"; }
-    fail() { echo "-1|$1" > "$STATE/progress"; echo "!! $1"; cleanup; exit 1; }
-    cleanup() { sync; umount -R "$TARGET" 2>/dev/null || true; rm -f "$STATE/pw"; }
-    trap 'fail "Setup stopped unexpectedly (line $LINENO). See $STATE/install.log"' ERR
-
-    local uefi=0
-    [[ -d /sys/firmware/efi ]] && uefi=1
-    local p=""
-    [[ "$DISK" =~ [0-9]$ ]] && p="p"          # nvme0n1 -> nvme0n1p1
-    local ESP="${DISK}${p}1" ROOT="${DISK}${p}2"
-
-    # ---- disk
-    progress 2 "Preparing $DISK"
-    umount -R "$TARGET" 2>/dev/null || true
+# The steps below run inside install_system and share its variables.
+prepare_whole_disk() {
     # only swap on the target disk (not the live session's zram)
     for part in $(lsblk -lno PATH,FSTYPE "$DISK" | awk '$2 == "swap" {print $1}'); do swapoff "$part" 2>/dev/null || true; done
     for part in $(lsblk -lno PATH "$DISK" | tail -n +2); do umount "$part" 2>/dev/null || true; done
@@ -79,9 +90,116 @@ install_system() {
     partprobe "$DISK" 2>/dev/null || true
     udevadm settle
     sleep 1
+}
+
+# Firmware boot entry for our ESP, first in the boot order. grub-install can't be trusted with
+# this: it leaves an entry from an earlier install alone, even when that points at a partition
+# that no longer exists, and the new system would never start.
+register_boot_entry() {
+    local guid num id
+    guid=$(blkid -p -s PART_ENTRY_UUID -o value "$ESP"); num=$(blkid -p -s PART_ENTRY_NUMBER -o value "$ESP")
+    for id in $(efibootmgr | grep -iF "$guid" | grep -iF 'EFI\TwilightOS' | sed -nE 's/^Boot([0-9A-Fa-f]{4}).*/\1/p' || true); do    # usually there is none
+        efibootmgr -q -b "$id" -B
+    done
+    if ! efibootmgr -q -c -d "$DISK" -p "$num" -L TwilightOS -l '\EFI\TwilightOS\grubx64.efi'; then
+        # with our own ESP the fallback path still starts the PC
+        if (( format_esp )); then echo "warning: the firmware refused a boot entry"; else return 1; fi
+    fi
+}
+part_nodes() { lsblk -lnpo NAME,TYPE "$DISK" | awk '$2 == "part" {print $1}' | sort; }
+
+# add_partition <start> <end> <type> <name>: prints the new partition's device
+add_partition() {
+    local before after
+    before=$(part_nodes)
+    sgdisk -n "0:$1:$2" -t "0:$3" -c "0:$4" "$DISK" >/dev/null || return 1
+    partprobe "$DISK" 2>/dev/null || partx -u "$DISK" 2>/dev/null || true
+    udevadm settle; sleep 1
+    after=$(part_nodes)
+    comm -13 <(echo "$before") <(echo "$after") | head -n1
+}
+
+prepare_alongside() {
+    local ss align start=$START end=$END
+    ss=$(blockdev --getss "$DISK")
+    align=$(( 1024 * 1024 / ss ))
+    sgdisk --backup="$STATE/partition-table.backup" "$DISK" >/dev/null
+
+    if [[ "$MODE" == shrink ]]; then
+        local n pstart psize newsize fs
+        n=$(cat "/sys/class/block/$(basename "$PART")/partition")
+        fs=$(blkid -o value -s TYPE "$PART")
+        findmnt -no TARGET "$PART" >/dev/null && { umount "$PART" || fail "$PART is in use. Close any window showing it and try again."; }
+        read -r pstart psize < <(sfdisk --json "$DISK" | python3 -c '
+import json, sys
+p = next(x for x in json.load(sys.stdin)["partitiontable"]["partitions"] if x["node"] == sys.argv[1])
+print(p["start"], p["size"])' "$PART")
+        newsize=$(( (psize - GIVE / ss) / align * align ))
+        (( newsize > 0 )) || fail "That is more space than $PART has"
+        progress 3 "Making room (this can take a while)"
+        # the file system first, the partition only once that has worked
+        case "$fs" in
+            ntfs)
+                ntfsresize --no-action --no-progress-bar --size $(( newsize * ss )) "$PART" \
+                    || fail "Windows' partition can't be made that much smaller. Nothing was changed."
+                yes | ntfsresize --no-progress-bar --size $(( newsize * ss )) "$PART" || [[ ${PIPESTATUS[1]} == 0 ]] \
+                    || fail "Making the Windows partition smaller didn't work. Its size in the partition table is unchanged." ;;
+            ext4)
+                local rc=0
+                e2fsck -f -p "$PART" || rc=$?
+                (( rc <= 1 )) || fail "$PART has errors. Repair it from its own system first. Nothing was changed."
+                resize2fs "$PART" "$(( newsize * ss / 1024 ))K" || fail "$PART can't be made that much smaller." ;;
+            *) fail "$PART can't be made smaller ($fs)" ;;
+        esac
+        # only the size changes: start, type, name and unique ids stay, so it still boots
+        echo ", $newsize" | sfdisk --no-reread --force -N "$n" "$DISK" || fail "Updating the partition table failed"
+        partprobe "$DISK" 2>/dev/null || partx -u "$DISK" 2>/dev/null || true
+        udevadm settle
+        start=$(( (pstart + newsize + align - 1) / align * align ))
+        end=$(( (pstart + psize) / align * align - 1 ))
+    fi
+    # sgdisk would refuse an overlap anyway; check first for a clear message
+    (( (end - start + 1) * ss >= 19 * 1024 ** 3 )) || fail "There isn't enough space left on $DISK"
+
+    # share the disk's EFI partition if it has one with room, never format it
+    ESP=$(lsblk -lnpo NAME,PARTTYPE "$DISK" | awk 'tolower($2) == "c12a7328-f81f-11d2-ba4b-00a0c93ec93b" {print $1; exit}')
+    format_esp=0
+    if [[ -n "$ESP" ]]; then
+        local m=/run/twilightos-install/esp room=0
+        mkdir -p "$m"
+        if mount -o ro "$ESP" "$m"; then room=$(df -B1M --output=avail "$m" | tail -n1); umount "$m"; fi
+        (( room >= 16 )) || ESP=""
+    fi
+    if [[ -z "$ESP" ]]; then
+        ESP=$(add_partition "$start" $(( start + 512 * align - 1 )) ef00 "TwilightOS EFI")
+        [[ -b "$ESP" ]] || fail "Creating the boot partition failed"
+        format_esp=1
+        start=$(( start + 512 * align ))
+    fi
+    ROOT=$(add_partition "$start" "$end" 8304 TwilightOS)
+    [[ -b "$ROOT" ]] || fail "Creating the TwilightOS partition failed"
+}
+
+install_system() {
+    progress() { echo "$1|$2" > "$STATE/progress"; echo "== $1% $2"; }
+    fail() { echo "-1|$1" > "$STATE/progress"; echo "!! $1"; cleanup; exit 1; }
+    cleanup() { sync; umount -R "$TARGET" 2>/dev/null || true; rm -f "$STATE/pw"; }
+    set -E      # the trap below also covers the functions called from here
+    trap 'fail "Setup stopped unexpectedly (line $LINENO). See $STATE/install.log"' ERR
+
+    local uefi=0
+    [[ -d /sys/firmware/efi ]] && uefi=1
+    local p=""
+    [[ "$DISK" =~ [0-9]$ ]] && p="p"          # nvme0n1 -> nvme0n1p1
+    local ESP="${DISK}${p}1" ROOT="${DISK}${p}2" format_esp=1
+
+    # ---- disk
+    progress 2 "Preparing $DISK"
+    umount -R "$TARGET" 2>/dev/null || true
+    if [[ "$MODE" == erase ]]; then prepare_whole_disk; else prepare_alongside; fi
 
     progress 5 "Formatting"
-    (( uefi )) && mkfs.fat -F 32 -n EFI "$ESP" >/dev/null
+    (( uefi && format_esp )) && mkfs.fat -F 32 -n EFI "$ESP" >/dev/null
     mkfs.btrfs -f -L TwilightOS "$ROOT" >/dev/null
     mkdir -p "$TARGET"
     mount "$ROOT" "$TARGET"
@@ -176,9 +294,12 @@ EOF
         "$TARGET/etc/default/grub"
     grep -q '^GRUB_THEME=' "$TARGET/etc/default/grub" || echo 'GRUB_THEME="/boot/grub/themes/twilightos/theme.txt"' >> "$TARGET/etc/default/grub"
     if (( uefi )); then
-        arch-chroot "$TARGET" grub-install --target=x86_64-efi --efi-directory=/efi --bootloader-id=TwilightOS --recheck >/dev/null
-        # also the fallback path, for firmware that forgets boot entries
-        arch-chroot "$TARGET" grub-install --target=x86_64-efi --efi-directory=/efi --removable --recheck >/dev/null
+        arch-chroot "$TARGET" grub-install --target=x86_64-efi --efi-directory=/efi --bootloader-id=TwilightOS --no-nvram --recheck >/dev/null
+        register_boot_entry
+        # also the fallback path, for firmware that forgets boot entries (unless it is another system's)
+        if (( format_esp )); then
+            arch-chroot "$TARGET" grub-install --target=x86_64-efi --efi-directory=/efi --removable --recheck >/dev/null
+        fi
     else
         arch-chroot "$TARGET" grub-install --target=i386-pc "$DISK" >/dev/null
     fi
