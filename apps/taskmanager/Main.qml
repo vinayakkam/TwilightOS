@@ -2,7 +2,7 @@
     TwilightOS Task Manager: a Windows-style task manager.
       Processes   - apps and background processes with live CPU / memory, End task
       Performance - CPU, memory, disk and network graphs
-      Startup     - apps that start at sign-in (opens the KDE module)
+      Startup     - apps that start at sign-in (opens Settings)
     Uses KDE's ksystemstats sensors and the ksysguard process model (the same data
     as System Monitor), so numbers are real-time and accurate.
 
@@ -495,7 +495,7 @@ QQC2.ApplicationWindow {
                             Label { text: "Apps that start when you sign in"; font.weight: Font.DemiBold }
                             Sub { text: "Fewer startup apps means a faster sign-in and more free memory." }
                         }
-                        Button { text: "Manage"; primary: true; onClicked: exec.run("kcmshell6 kcm_autostart") }
+                        Button { text: "Manage"; primary: true; onClicked: exec.run("twilightos-settings apps/startup") }
                     }
                 }
                 Item { Layout.fillHeight: true }
@@ -504,5 +504,6 @@ QQC2.ApplicationWindow {
     }
 
     // Ctrl+Shift+Esc opens this window; Delete ends the selected task, like Windows
-    Shortcut { sequence: "Delete"; onActivated: app.endTask() }
+    Shortcut { sequence: "Delete"; enabled: !search.activeFocus; onActivated: app.endTask() }
+    Shortcut { sequence: StandardKey.Find; onActivated: { app.page = "processes"; search.forceActiveFocus(); } }
 }
