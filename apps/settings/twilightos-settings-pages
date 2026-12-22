@@ -108,7 +108,7 @@ def read_secret(path):
 def desktop_entries():
     """Installed apps: {id: {name, icon, mime[], cats[], nodisplay}}"""
     apps = {}
-    dirs = ["/usr/share/applications", os.path.join(HOME, ".local/share/applications")]
+    dirs = ["/usr/share/applications", "/usr/local/share/applications", os.path.join(HOME, ".local/share/applications")]
     for d in dirs:
         for f in sorted(glob.glob(os.path.join(d, "*.desktop"))):
             cp = configparser.ConfigParser(interpolation=None, strict=False)

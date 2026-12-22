@@ -1,0 +1,6 @@
+# Hidden from the app menu by TwilightOS (still works when another app starts it)
+[Desktop Entry]
+Type=Application
+Name=Qt Linguist
+Exec=linguist6
+NoDisplay=true

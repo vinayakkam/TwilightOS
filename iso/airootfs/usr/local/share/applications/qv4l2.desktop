@@ -1,0 +1,6 @@
+# Hidden from the app menu by TwilightOS (still works when another app starts it)
+[Desktop Entry]
+Type=Application
+Name=Qt V4L2 test Utility
+Exec=qv4l2
+NoDisplay=true
