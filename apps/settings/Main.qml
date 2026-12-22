@@ -787,13 +787,14 @@ QQC2.ApplicationWindow {
                             anchors.fill: parent
                             anchors.margins: 24
                             spacing: 22
-                            Image { source: "file:///usr/share/pixmaps/twilightos-avatar.png"; Layout.preferredWidth: 96; Layout.preferredHeight: 96; sourceSize: Qt.size(192, 192) }
+                            Image { source: "file:///usr/share/pixmaps/twilightos-avatar.png"; Layout.preferredWidth: 96; Layout.preferredHeight: 96; fillMode: Image.PreserveAspectFit; sourceSize: Qt.size(192, 192) }
                             ColumnLayout {
+                                Layout.fillWidth: true
                                 spacing: 4
-                                Label { text: app.sys.hostname || "twilightos"; font.pixelSize: 22; font.weight: Font.DemiBold }
-                                Sub { text: (app.sys.product || "TwilightOS") + " " + (app.sys.version || "") + "  ·  Plasma " + (app.sys.plasma || "") }
-                                Sub { text: (app.sys.cpu || "") }
-                                Button { text: "Rename"; Layout.topMargin: 6; onClicked: app.go("about") }
+                                Label { Layout.fillWidth: true; text: app.sys.hostname || "twilightos"; color: "#f1eee6"; font.pixelSize: 22; font.weight: Font.DemiBold }
+                                Sub { color: "#b9bdcc"; text: (app.sys.product || "TwilightOS") + " " + (app.sys.version || "") + "  ·  Plasma " + (app.sys.plasma || "") }
+                                Sub { color: "#b9bdcc"; text: (app.sys.cpu || "") }
+                                Button { text: "Rename"; primary: true; Layout.topMargin: 6; onClicked: app.go("about") }
                             }
                         }
                     }
