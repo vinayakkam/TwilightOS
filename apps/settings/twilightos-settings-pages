@@ -949,7 +949,7 @@ def _autostart_entries():
                 continue            # a switched-off system entry with no system file (TwilightOS trims these)
             enabled = not b(e.get("Hidden", "false")) and e.get("X-GNOME-Autostart-enabled", "true") != "false"
             only = e.get("OnlyShowIn", "")
-            if only and "KDE" not in only:
+            if (only and "KDE" not in only) or "KDE" in e.get("NotShowIn", "").split(";"):
                 continue
             if (b(e.get("NoDisplay", "false")) and system and "X-KDE-autostart-phase" in e)                     or fid in ("org.kde.plasma-fallback-session-restore.desktop", "twilightos-session-trim.desktop"):
                 continue            # Plasma's and TwilightOS's own internals
