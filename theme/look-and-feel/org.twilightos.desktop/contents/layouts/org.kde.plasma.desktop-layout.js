@@ -37,6 +37,9 @@ top.addWidget("org.twilightos.meters");
 // every default item the moment it is created, before a layout script can trim it,
 // which also woke KDE Connect and kept ~10 hidden applets in memory.)
 
+// Clipboard history (Meta+V). Without this widget nothing keeps the history.
+top.addWidget("org.kde.plasma.clipboard");
+
 // Bell: opens Plasma's notification history. Everything to its right is Quick Settings.
 var bell = top.addWidget("org.kde.plasma.notifications");
 var qs = top.addWidget("org.twilightos.quicksettings");
