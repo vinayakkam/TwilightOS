@@ -15,6 +15,7 @@ import QtQuick.Controls as QQC2
 import org.kde.plasma.plasmoid
 import org.kde.plasma.plasma5support as P5Support
 import org.kde.kirigami as Kirigami
+import "file:///usr/share/twilightos/common"
 
 PlasmoidItem {
     id: root
@@ -65,7 +66,19 @@ PlasmoidItem {
     function act(args) { sh.run(args, () => refreshLater.restart()); }
     function open(cmd) { sh.run("open " + cmd); root.expanded = false; }
     Timer { id: refreshLater; interval: 700; onTriggered: root.refresh() }
-    onExpandedChanged: if (expanded) refresh()
+    onExpandedChanged: {
+        if (root.expanded) refresh();
+        else if (wifi.busyId === "") { page = "main"; wifi.close(); }
+    }
+
+    // "main" or "wifi" (networks and their password box, right in this panel)
+    property string page: "main"
+    WifiControl {
+        id: wifi
+        scanning: root.expanded && root.page === "wifi" && root.st.wifi === "enabled"
+        onChanged: root.refresh()
+        onEnterprise: root.open("kcmshell6 kcm_networkmanagement")
+    }
     // Win+A opens Quick Settings, like Windows (only if the user has not chosen another)
     Component.onCompleted: if (Plasmoid.globalShortcut.toString() === "") Plasmoid.globalShortcut = "Meta+A"
     Timer {
@@ -135,11 +148,16 @@ PlasmoidItem {
         property bool on: false
         property string moreCmd: ""
         signal toggled(bool value)
+        function more() { if (moreCmd === "page:wifi") root.page = "wifi"; else root.open(moreCmd); }
+        activeFocusOnTab: true
+        Keys.onSpacePressed: toggled(!on)
+        Keys.onReturnPressed: toggled(!on)
+        Keys.onRightPressed: if (moreCmd !== "") more()
         Layout.fillWidth: true
         Layout.preferredHeight: 62
         radius: 14
         color: tile.on ? root.accent : (tileArea.containsMouse ? Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.11) : Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.065))
-        border.color: tile.on ? "transparent" : Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.08)
+        border.color: tile.activeFocus ? root.textColor : tile.on ? "transparent" : Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.08)
         Behavior on color { ColorAnimation { duration: 160 } }
 
         MouseArea {
@@ -227,13 +245,222 @@ PlasmoidItem {
         Text { text: Math.round(slider.value) + "%"; color: root.subtext; font.family: "Inter"; font.pixelSize: 12; font.features: { "tnum": 1 }; Layout.preferredWidth: 36; horizontalAlignment: Text.AlignRight }
     }
 
+    component Pill: Rectangle {
+        id: pill
+        property string text
+        property bool primary: false
+        property bool usable: true
+        signal clicked()
+        implicitWidth: pillText.implicitWidth + 24
+        implicitHeight: 32
+        radius: 8
+        opacity: usable ? 1 : 0.45
+        activeFocusOnTab: visible && usable
+        Keys.onReturnPressed: clicked()
+        Keys.onSpacePressed: clicked()
+        color: primary ? root.accent : Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, pillArea.containsMouse ? 0.16 : 0.09)
+        border.color: activeFocus ? root.textColor : "transparent"
+        Text { id: pillText; anchors.centerIn: parent; text: pill.text; color: pill.primary ? root.accentText : root.textColor; font.family: "Inter"; font.pixelSize: 12; font.weight: Font.DemiBold }
+        MouseArea { id: pillArea; anchors.fill: parent; hoverEnabled: true; enabled: pill.usable; cursorShape: Qt.PointingHandCursor; onClicked: pill.clicked() }
+    }
+
+    // the Wi-Fi page: back, on/off, networks; a click asks for the password in place
+    component WifiPage: ColumnLayout {
+        id: wp
+        spacing: 8
+        onVisibleChanged: if (visible) { nets.forceActiveFocus(); fade.restart(); }
+        NumberAnimation on opacity { id: fade; running: false; from: 0; to: 1; duration: 140; easing.type: Easing.OutCubic }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            Rectangle {
+                Layout.preferredWidth: 32; Layout.preferredHeight: 32; radius: 16
+                activeFocusOnTab: true
+                Keys.onReturnPressed: root.page = "main"
+                border.color: activeFocus ? root.textColor : "transparent"
+                color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, backArea.containsMouse ? 0.14 : 0.06)
+                Kirigami.Icon { anchors.centerIn: parent; source: "go-previous"; isMask: true; color: root.textColor; width: 16; height: 16 }
+                MouseArea { id: backArea; anchors.fill: parent; hoverEnabled: true; onClicked: root.page = "main" }
+            }
+            Text { text: i18n("Wi-Fi"); color: root.textColor; font.family: "Inter"; font.pixelSize: 15; font.weight: Font.DemiBold; Layout.fillWidth: true }
+            Pill {
+                text: root.st.wifi === "enabled" ? i18n("Turn off") : i18n("Turn on")
+                onClicked: { const on = root.st.wifi !== "enabled"; root.set("wifi", on ? "enabled" : "disabled"); root.act("wifi-set " + (on ? "on" : "off")); }
+            }
+        }
+        Text {
+            visible: root.st.wifi !== "enabled" || wifi.networks.count === 0
+            text: root.st.wifi !== "enabled" ? i18n("Wi-Fi is off.") : wifi.hasDevice ? i18n("Looking for networks…") : i18n("No Wi-Fi adapter found.")
+            color: root.subtext
+            font.family: "Inter"; font.pixelSize: 13
+            horizontalAlignment: Text.AlignHCenter
+            Layout.fillWidth: true
+            Layout.topMargin: 24
+            Layout.bottomMargin: 24
+        }
+        ListView {
+            id: nets
+            visible: root.st.wifi === "enabled" && count > 0
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(contentHeight, 340)
+            Layout.minimumHeight: Math.min(contentHeight, 340)
+            // arrow keys work as soon as the page opens, and Tab comes back to the list
+            activeFocusOnTab: true
+            readonly property bool ready: visible && wp.visible && root.page === "wifi"
+            onReadyChanged: if (ready) takeFocus.restart()
+            // after the tile that had the focus is gone; hiding it clears the focus once more
+            Timer { id: takeFocus; interval: 60; onTriggered: if (nets.ready && wifi.openId === "") { nets.currentIndex = Math.max(0, nets.currentIndex); nets.forceActiveFocus(Qt.TabFocusReason); } }
+            clip: true
+            spacing: 4
+            boundsBehavior: Flickable.StopAtBounds
+            keyNavigationEnabled: true
+            model: wifi.networks
+            QQC2.ScrollBar.vertical: QQC2.ScrollBar { policy: nets.contentHeight > nets.height ? QQC2.ScrollBar.AlwaysOn : QQC2.ScrollBar.AlwaysOff }
+            delegate: Rectangle {
+                id: wr
+                required property int index
+                required property string netId
+                required property string ssid
+                required property int level
+                required property bool secure
+                required property bool known
+                required property bool current
+                readonly property bool open: wifi.openId === netId
+                readonly property bool busy: wifi.busyId === netId
+                readonly property bool asking: open && wifi.asking
+                function click() { nets.currentIndex = index; wifi.click(netId, secure, known, current); }
+                function submit() { if (pw.text.length >= 5) wifi.connectTo(netId, pw.text); }
+                function focusField() { if (asking) { pw.forceActiveFocus(); nets.positionViewAtIndex(index, ListView.Contain); } }
+                onAskingChanged: { if (asking) Qt.callLater(focusField); else { pw.text = ""; eye.shown = false; } }
+                onBusyChanged: if (!busy && asking) { Qt.callLater(focusField); pw.selectAll(); }
+                Keys.onReturnPressed: click()
+                Keys.onSpacePressed: click()
+                width: nets.width - (nets.contentHeight > nets.height ? 12 : 0)
+                height: col.implicitHeight
+                radius: 10
+                color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, rowArea.containsMouse || open ? 0.1 : 0.05)
+                border.color: open || (ListView.isCurrentItem && nets.activeFocus) ? root.accent : "transparent"
+                ColumnLayout {
+                    id: col
+                    width: parent.width
+                    spacing: 0
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 46
+                        MouseArea { id: rowArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: wr.click() }
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            spacing: 12
+                            Kirigami.Icon {
+                                source: wr.level > 75 ? "network-wireless-signal-excellent" : wr.level > 50 ? "network-wireless-signal-good" : wr.level > 25 ? "network-wireless-signal-ok" : "network-wireless-signal-low"
+                                isMask: true
+                                color: wr.current ? root.accent : root.textColor
+                                Layout.preferredWidth: 20; Layout.preferredHeight: 20
+                            }
+                            ColumnLayout {
+                                spacing: 0
+                                Layout.fillWidth: true
+                                Text { text: wr.ssid; textFormat: Text.PlainText; color: root.textColor; font.family: "Inter"; font.pixelSize: 13; font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.fillWidth: true }
+                                Text { text: wr.busy ? i18n("Connecting…") : wr.current ? i18n("Connected") : (wr.known ? i18n("Saved") + " · " : "") + (wr.secure ? i18n("Secured") : i18n("Open")); color: root.subtext; font.family: "Inter"; font.pixelSize: 11 }
+                            }
+                            Spinner { visible: wr.busy; color: root.accent; Layout.preferredWidth: 18; Layout.preferredHeight: 18 }
+                        }
+                    }
+                    RowLayout {
+                        visible: wr.asking
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 12
+                        Layout.rightMargin: 12
+                        Layout.bottomMargin: 10
+                        spacing: 8
+                        QQC2.TextField {
+                            id: pw
+                            Layout.fillWidth: true
+                            enabled: !wr.busy
+                            font.family: "Inter"
+                            leftPadding: 10
+                            rightPadding: 34
+                            color: root.textColor
+                            placeholderText: i18n("Password")
+                            placeholderTextColor: root.subtext
+                            selectionColor: root.accent
+                            selectedTextColor: root.accentText
+                            echoMode: eye.shown ? TextInput.Normal : TextInput.Password
+                            inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+                            maximumLength: 64
+                            onTextEdited: wifi.error = ""
+                            // keep keys here: Return and Space would otherwise also reach the row
+                            Keys.onReturnPressed: wr.submit()
+                            Keys.onEnterPressed: wr.submit()
+                            Keys.onEscapePressed: { wifi.close(); nets.forceActiveFocus(); }
+                            background: Rectangle {
+                                implicitHeight: 32
+                                radius: 8
+                                color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.07)
+                                border.color: pw.activeFocus ? root.accent : Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.25)
+                                border.width: pw.activeFocus ? 2 : 1
+                            }
+                            MouseArea {
+                                id: eye
+                                property bool shown: false
+                                anchors.right: parent.right
+                                width: 32; height: parent.height
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: shown = !shown
+                                Kirigami.Icon { anchors.centerIn: parent; width: 16; height: 16; source: eye.shown ? "password-show-off" : "password-show-on"; isMask: true; color: root.subtext }
+                            }
+                        }
+                        Pill { text: i18n("Connect"); primary: true; usable: pw.text.length >= 5 && !wr.busy; onClicked: wr.submit() }
+                    }
+                    Text {
+                        visible: wr.open && !wr.busy && wifi.error !== ""
+                        text: wifi.error
+                        color: Kirigami.Theme.negativeTextColor
+                        font.family: "Inter"; font.pixelSize: 12
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 12
+                        Layout.rightMargin: 12
+                        Layout.bottomMargin: 10
+                    }
+                    RowLayout {
+                        visible: wr.open && !wr.busy && !wr.asking && (wr.current || wr.known)
+                        Layout.leftMargin: 12
+                        Layout.bottomMargin: 10
+                        spacing: 8
+                        Pill { visible: wr.current; text: i18n("Disconnect"); onClicked: wifi.disconnect() }
+                        Pill { visible: !wr.current; primary: true; text: i18n("Connect"); onClicked: wifi.connectTo(wr.netId, "") }
+                        Pill { visible: wr.known; text: i18n("Forget"); onClicked: wifi.forget(wr.netId) }
+                    }
+                }
+            }
+        }
+        // keeps the panel from jumping in height while the list fills
+        Item { Layout.preferredHeight: Math.max(0, 150 - (nets.visible ? nets.height : 75)) }
+        Pill { Layout.alignment: Qt.AlignRight; text: i18n("Network settings"); onClicked: root.open("twilightos-settings network") }
+    }
+
     // ---------------- panel ----------------
-    fullRepresentation: ColumnLayout {
-        Layout.preferredWidth: Kirigami.Units.gridUnit * 22
-        Layout.preferredHeight: implicitHeight
+    fullRepresentation: Item {
+        Layout.preferredWidth: Kirigami.Units.gridUnit * 22 + 20
+        Layout.minimumWidth: Layout.preferredWidth
+        Layout.preferredHeight: panelCol.implicitHeight + 20
+        Layout.minimumHeight: Layout.preferredHeight
+        Layout.maximumHeight: Layout.preferredHeight
+        ColumnLayout {
+        id: panelCol
+        anchors { left: parent.left; right: parent.right; top: parent.top; margins: 10 }
         spacing: 12
 
+        WifiPage {
+            visible: root.page === "wifi"
+            Layout.fillWidth: true
+        }
+
         GridLayout {
+            visible: root.page === "main"
             Layout.fillWidth: true
             columns: 2
             rowSpacing: 8
@@ -244,7 +471,7 @@ PlasmoidItem {
                 label: i18n("Wi-Fi")
                 sub: root.st.type === "wifi" ? root.st.conn : (root.st.type === "ethernet" ? i18n("Ethernet: %1", root.st.conn) : (root.st.wifi === "enabled" ? i18n("Not connected") : i18n("Off")))
                 on: root.st.wifi === "enabled"
-                moreCmd: "twilightos-settings network"
+                moreCmd: "page:wifi"
                 onToggled: (value) => { root.set("wifi", value ? "enabled" : "disabled"); root.act("wifi-set " + (value ? "on" : "off")); }
             }
             Tile {
@@ -287,6 +514,7 @@ PlasmoidItem {
         }
 
         SliderRow {
+            visible: root.page === "main"
             Layout.topMargin: 4
             iconName: root.volIcon
             value: +root.st.vol || 0
@@ -294,15 +522,16 @@ PlasmoidItem {
             onMoved: (v) => { root.set("vol", Math.round(v)); root.sh_volume(Math.round(v)); }
         }
         SliderRow {
-            visible: root.st.bright !== undefined
+            visible: root.page === "main" && root.st.bright !== undefined
             iconName: "brightness-high"
             value: +root.st.bright || 0
             onMoved: (v) => root.sh_bright(Math.round(v))
         }
 
-        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.08) }
+        Rectangle { visible: root.page === "main"; Layout.fillWidth: true; Layout.preferredHeight: 1; color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.08) }
 
         RowLayout {
+            visible: root.page === "main"
             Layout.fillWidth: true
             spacing: 6
             Kirigami.Icon { visible: root.batIcon !== ""; source: root.batIcon; isMask: true; color: root.textColor; Layout.preferredWidth: 20; Layout.preferredHeight: 20 }
@@ -331,6 +560,7 @@ PlasmoidItem {
                     QQC2.ToolTip.text: modelData.tip
                 }
             }
+        }
         }
     }
 
