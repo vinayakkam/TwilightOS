@@ -199,6 +199,8 @@ def set_display(key, args):
             return fail("bad rotation")
         arg = "output.%s.rotation.%s" % (name, args[1])
     elif key == "enabled":
+        if not b(args[1]) and sum(1 for o in get_display("")["outputs"] if o["enabled"]) <= 1:
+            return fail("This is the only display that is on")
         arg = "output.%s.%s" % (name, "enable" if b(args[1]) else "disable")
     elif key == "primary":
         arg = "output.%s.priority.1" % name
