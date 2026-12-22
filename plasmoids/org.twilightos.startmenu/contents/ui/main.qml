@@ -308,6 +308,14 @@ PlasmoidItem {
             }
         }
 
+        // no blur by default (memory), so keep windows behind the menu from showing through the text
+        Rectangle {
+            anchors.fill: parent
+            radius: 16
+            color: Kirigami.Theme.backgroundColor
+            opacity: 0.8
+        }
+
         RowLayout {
             anchors.fill: parent
             spacing: 0
