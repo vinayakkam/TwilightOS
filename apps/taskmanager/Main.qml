@@ -109,9 +109,9 @@ QQC2.ApplicationWindow {
         enabled: app.page === "processes"
         flatList: true
         // columns: 0 name, 1 CPU, 2 memory
-        // vmRSS (column 3, hidden) is readable for every process; vmPSS is not for
-        // privileged ones such as KWin
-        enabledAttributes: ["name", "usage", "vmPSS", "vmRSS"]
+        // vmURSS is the memory only that process uses; unlike vmPSS it is readable for all of
+        // them. vmRSS (column 3, hidden) tells kernel threads apart: they have none.
+        enabledAttributes: ["name", "usage", "vmURSS", "vmRSS"]
     }
     Process.ProcessController { id: controller; window: app }
 
@@ -312,7 +312,6 @@ QQC2.ApplicationWindow {
                     }
                 }
 
-                // Apps (grouped) sorted by CPU
                 KItemModels.KSortFilterProxyModel {
                     id: sortedApps
                     sourceModel: appsModel
@@ -368,16 +367,14 @@ QQC2.ApplicationWindow {
                             Label {
                                 Layout.fillWidth: true
                                 horizontalAlignment: cell.column === 0 ? Text.AlignLeft : Text.AlignRight
-                                text: cell.column === 2 && !cell.model.display
-                                      ? (sortedApps.data(sortedApps.index(cell.row, 3), Qt.DisplayRole) || "")
-                                      : (cell.model.display || "")
+                                text: cell.model.display || ""
                                 // heat the CPU / memory cells like Windows does
                                 color: cell.column === 1 && (cell.model.Value || 0) > 25 ? app.hotText : app.textColor
                             }
                         }
                         MouseArea {
                             anchors.fill: parent
-                            onClicked: { app.selectedPids = cell.model.PIDs || []; app.selectedName = cell.model.display || ""; }
+                            onClicked: { app.selectedPids = cell.model.PIDs || []; app.selectedName = sortedApps.data(sortedApps.index(cell.row, 0), Qt.DisplayRole) || ""; }
                             onDoubleClicked: app.page = "performance"
                         }
                     }
