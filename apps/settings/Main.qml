@@ -300,7 +300,10 @@ QQC2.ApplicationWindow {
         implicitHeight: Math.max(64, col.implicitHeight + 24)
         radius: 8
         color: area.containsMouse && row.chevron ? app.cardHover : app.card
-        border.color: app.border
+        border.color: row.activeFocus ? app.accent : app.border
+        activeFocusOnTab: chevron
+        Keys.onSpacePressed: if (chevron) clicked()
+        Keys.onReturnPressed: if (chevron) clicked()
         Behavior on color { ColorAnimation { duration: 120 } }
         MouseArea {
             id: area
@@ -350,13 +353,17 @@ QQC2.ApplicationWindow {
         property bool shown: on
         onOnChanged: shown = on
         signal toggled(bool on)
+        function flip() { shown = !shown; toggled(shown); }
+        activeFocusOnTab: true
+        Keys.onSpacePressed: flip()
+        Keys.onReturnPressed: flip()
         spacing: 10
         Sub { text: tg.shown ? "On" : "Off" }
         Rectangle {
             implicitWidth: 42; implicitHeight: 22; radius: 11
             color: tg.shown ? app.accent : "transparent"
-            border.color: tg.shown ? app.accent : app.subtext
-            border.width: 1.5
+            border.color: tg.activeFocus ? app.textColor : tg.shown ? app.accent : app.subtext
+            border.width: tg.activeFocus ? 2 : 1.5
             Behavior on color { ColorAnimation { duration: 140 } }
             Rectangle {
                 width: 14; height: 14; radius: 7
@@ -365,7 +372,7 @@ QQC2.ApplicationWindow {
                 color: tg.shown ? app.accentText : app.subtext
                 Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
             }
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { tg.shown = !tg.shown; tg.toggled(tg.shown); } }
+            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: tg.flip() }
         }
     }
 
@@ -374,6 +381,9 @@ QQC2.ApplicationWindow {
         property string text
         property bool primary: false
         signal clicked()
+        activeFocusOnTab: true
+        Keys.onSpacePressed: clicked()
+        Keys.onReturnPressed: clicked()
         implicitWidth: bl.implicitWidth + 28
         implicitHeight: 32
         radius: 6
@@ -532,11 +542,14 @@ QQC2.ApplicationWindow {
         property string text
         property bool selected: false
         signal clicked()
+        activeFocusOnTab: true
+        Keys.onSpacePressed: clicked()
+        Keys.onReturnPressed: clicked()
         implicitWidth: chl.implicitWidth + 24
         implicitHeight: 32
         radius: 16
         color: ch.selected ? Qt.rgba(app.accent.r, app.accent.g, app.accent.b, 0.22) : (cha.containsMouse ? app.cardHover : Qt.rgba(app.textColor.r, app.textColor.g, app.textColor.b, 0.06))
-        border.color: ch.selected ? app.accent : app.border
+        border.color: ch.activeFocus ? app.textColor : ch.selected ? app.accent : app.border
         Label { id: chl; anchors.centerIn: parent; text: ch.text; font.pixelSize: 13 }
         MouseArea { id: cha; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: ch.clicked() }
     }
