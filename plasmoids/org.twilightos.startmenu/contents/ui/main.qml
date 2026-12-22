@@ -92,7 +92,7 @@ PlasmoidItem {
         sorted: true
         showSeparators: false
         showAllApps: true
-        showAllAppsCategorized: true    // rows after "All applications" are the categories
+        showAllAppsCategorized: false   // true would list the letters A-Z here, not the apps
         showRecentApps: false
         showRecentDocs: false
         showPowerSession: false
