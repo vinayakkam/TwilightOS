@@ -1,0 +1,13 @@
+# remove from airootfs!
+# pacman has already rebuilt the linker cache, hardware database and so on. Say so, or systemd
+# does it all again on every start of the live system (over 20 seconds).
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = *
+
+[Action]
+Description = Marking system caches as up to date...
+When = PostTransaction
+Exec = /usr/lib/systemd/systemd-update-done
