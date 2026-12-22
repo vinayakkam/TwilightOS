@@ -81,6 +81,15 @@ PlasmoidItem {
     }
     // Win+A opens Quick Settings, like Windows (only if the user has not chosen another)
     Component.onCompleted: if (Plasmoid.globalShortcut.toString() === "") Plasmoid.globalShortcut = "Meta+A"
+    // Win+N opens the notifications bell next to it; the bell is KDE's own widget and
+    // layout scripts cannot give it a shortcut
+    Timer {
+        interval: 3000; running: true
+        onTriggered: {
+            const bell = Array.from(Plasmoid.containment.applets).find(a => a.pluginName === "org.kde.plasma.notifications");
+            if (bell && bell.globalShortcut.toString() === "") bell.globalShortcut = "Meta+N";
+        }
+    }
     Timer {
         interval: root.expanded ? 3000 : 120000  // the status script spawns several tools; rare when closed (opening refreshes at once)
         running: true

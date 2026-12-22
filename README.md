@@ -258,6 +258,7 @@ Installs typically take 5–15 minutes. The full log is in `/run/twilightos-inst
 |---|---|
 | **Win** | Dusk launcher |
 | **Win+A** | Quick Settings |
+| **Win+N** | Notifications |
 | **Win+I** | Settings |
 | **Win+E** | Files (Dolphin) |
 | **Ctrl+Alt+T** | Terminal |
