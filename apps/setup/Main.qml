@@ -68,6 +68,21 @@ QQC2.ApplicationWindow {
     property var disks: []
     property bool disksLoaded: false
     property string disk: ""
+    readonly property var diskInfo: disks.find(d => d.path === disk) || null
+    readonly property var options: diskInfo ? (diskInfo.alongside || []) : []
+    // "erase", or the number of an entry in options (install next to what's there); "" = not chosen yet
+    property string plan: ""
+    readonly property var option: plan !== "" && plan !== "erase" ? options[+plan] || null : null
+    property int giveGb: 60         // space taken from the other system when shrinking
+    readonly property int maxGb: option && option.mode === "shrink" ? Math.floor(option.max / 1073741824) : 0
+    readonly property string others: diskInfo ? (diskInfo.systems || []).join(", ") : ""
+    onDiskChanged: choosePlan()
+    function choosePlan() {
+        // an empty disk has only one sensible choice; otherwise never preselect erasing
+        const d = disks.find(x => x.path === disk);     // diskInfo may not have caught up yet
+        plan = !d ? "" : (d.alongside || []).length > 0 ? "0" : (d.systems || []).length === 0 ? "erase" : "";
+    }
+    onMaxGbChanged: if (maxGb > 0) giveGb = Math.max(20, Math.round(maxGb / 2))
     property int percent: 0
     property string status: ""
 
@@ -113,7 +128,10 @@ QQC2.ApplicationWindow {
         disksLoaded = false;
         sh.run("sudo -n " + backend + " --list-disks", out => {
             try { app.disks = JSON.parse(out || "[]"); } catch (e) { app.disks = []; }
+            const before = app.disk;
+            app.disk = "";
             if (app.disks.length === 1) app.disk = app.disks[0].path;
+            else if (app.disks.some(d => d.path === before)) app.disk = before;
             app.disksLoaded = true;
         });
     }
@@ -148,9 +166,14 @@ QQC2.ApplicationWindow {
         xhr.open("PUT", "file://" + pw);
         xhr.send(passField.text + "\n");
     }
+    function planArgs() {
+        if (!option) return " --mode erase";
+        return option.mode === "free" ? " --mode free --start " + option.start + " --end " + option.end
+                                      : " --mode shrink --part " + q(option.part) + " --give " + giveGb * 1073741824;
+    }
     function runBackend(pw) {
         const cmd = "umask 077; sudo -n " + backend
-            + " --disk " + q(disk) + " --user " + q(userField.text) + " --fullname " + q(nameField.text.trim())
+            + " --disk " + q(disk) + planArgs() + " --user " + q(userField.text) + " --fullname " + q(nameField.text.trim())
             + " --hostname " + q(hostField.text) + " --timezone " + q(timezone)
             + " --locale " + q(lang) + " --keymap " + q(keymap)
             + " < " + q(pw) + " 2>&1; rc=$?; rm -f " + q(pw) + "; exit $rc";
@@ -221,7 +244,7 @@ QQC2.ApplicationWindow {
     }
 
     // ---------------- keyboard: Alt+N next / install, Alt+B back ----------------
-    readonly property bool canNext: step === 0 || (step === 1 && disk !== "") || (step === 2 && accountOk) || step === 3
+    readonly property bool canNext: step === 0 || (step === 1 && disk !== "" && (plan === "erase" || option !== null)) || (step === 2 && accountOk) || step === 3
     function goNext() {
         if (step > 3 || !canNext) return;
         if (step === 3) startInstall(); else step++;
@@ -421,7 +444,7 @@ QQC2.ApplicationWindow {
                 ColumnLayout {
                     spacing: 10
                     Heading { text: "Where do you want to install TwilightOS?" }
-                    Body { text: "TwilightOS will use the whole disk you pick. Everything on it will be erased." }
+                    Body { text: "Pick a disk. You can keep the systems already on it and choose between them each time the PC starts." }
                     Item { Layout.preferredHeight: 6 }
                     Repeater {
                         model: app.disks
@@ -445,7 +468,7 @@ QQC2.ApplicationWindow {
                                     spacing: 2
                                     Layout.fillWidth: true
                                     Text { text: dcard.modelData.model; color: app.textColor; font.family: "Inter"; font.pixelSize: 15; font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.fillWidth: true }
-                                    Text { text: dcard.modelData.path + (dcard.modelData.bus ? "  ·  " + dcard.modelData.bus.toUpperCase() : "") + (dcard.modelData.removable ? "  ·  removable" : ""); color: app.subtext; font.family: "Inter"; font.pixelSize: 12 }
+                                    Text { text: (dcard.modelData.systems.length ? dcard.modelData.systems.join(", ") + "  ·  " : "") + dcard.modelData.path + (dcard.modelData.bus ? "  ·  " + dcard.modelData.bus.toUpperCase() : "") + (dcard.modelData.removable ? "  ·  removable" : ""); color: app.subtext; font.family: "Inter"; font.pixelSize: 12 }
                                 }
                                 Text { text: app.size(dcard.modelData.size); color: app.textColor; font.family: "Inter"; font.pixelSize: 15; font.weight: Font.Medium }
                             }
@@ -458,13 +481,57 @@ QQC2.ApplicationWindow {
                         text: "No disk of 20 GB or more was found. Add a disk and click Refresh."
                     }
                     Body { visible: !app.disksLoaded; text: "Looking for disks…" }
-                    RowLayout {
-                        visible: app.disk !== ""
-                        spacing: 10
-                        Layout.topMargin: 6
-                        Kirigami.Icon { source: "dialog-warning"; Layout.preferredWidth: 20; Layout.preferredHeight: 20; color: app.danger; isMask: true }
-                        Body { text: "All files, apps and other systems on " + app.disk + " will be permanently deleted."; color: app.danger }
+                    // how to use the picked disk
+                    FieldLabel { visible: app.disk !== ""; text: "How should TwilightOS use this disk?" }
+                    Repeater {
+                        model: app.disk === "" ? [] : app.options.map((o, i) => ({
+                            plan: String(i), title: o.mode === "free" ? "Use the empty space (" + app.size(o.size) + ")" : "Install next to " + o.name,
+                            text: o.mode === "free" ? (app.others ? app.others + " and all files stay as they are." : "Everything already on the disk stays as it is.")
+                                                    : o.name + " keeps its files and gives up some free space." }))
+                            .concat([{ plan: "erase", title: "Erase the whole disk", text: "Deletes everything on " + app.disk + (app.others ? ", including " + app.others : "") + "." }])
+                        delegate: Rectangle {
+                            id: pcard
+                            required property var modelData
+                            readonly property bool picked: app.plan === modelData.plan
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 54
+                            radius: 10
+                            activeFocusOnTab: true
+                            Keys.onSpacePressed: app.plan = modelData.plan
+                            Keys.onReturnPressed: app.plan = modelData.plan
+                            color: picked ? Qt.rgba(app.accent.r, app.accent.g, app.accent.b, 0.14) : pma.containsMouse ? Qt.rgba(app.textColor.r, app.textColor.g, app.textColor.b, 0.07) : app.card
+                            border.color: picked ? app.accent : activeFocus ? app.textColor : app.border
+                            border.width: picked ? 2 : 1
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 18
+                                anchors.rightMargin: 18
+                                spacing: 14
+                                Rectangle {
+                                    Layout.preferredWidth: 18; Layout.preferredHeight: 18; radius: 9
+                                    color: "transparent"
+                                    border.width: pcard.picked ? 5 : 1.5
+                                    border.color: pcard.picked ? app.accent : app.subtext
+                                }
+                                ColumnLayout {
+                                    spacing: 1
+                                    Layout.fillWidth: true
+                                    Text { text: pcard.modelData.title; color: app.textColor; font.family: "Inter"; font.pixelSize: 14; font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.fillWidth: true }
+                                    Text { text: pcard.modelData.text; color: pcard.modelData.plan === "erase" ? app.danger : app.subtext; font.family: "Inter"; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
+                                }
+                            }
+                            MouseArea { id: pma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: app.plan = pcard.modelData.plan }
+                        }
                     }
+                    RowLayout {
+                        visible: app.maxGb > 0
+                        spacing: 14
+                        Layout.topMargin: 4
+                        Text { text: "TwilightOS gets"; color: app.subtext; font.family: "Inter"; font.pixelSize: 13 }
+                        Slide { Layout.fillWidth: true; from: 20; to: Math.max(21, app.maxGb); stepSize: 1; value: app.giveGb; onToChanged: value = app.giveGb; onMoved: app.giveGb = Math.round(value) }
+                        Text { text: app.giveGb + " GB"; color: app.textColor; font.family: "Inter"; font.pixelSize: 14; font.weight: Font.DemiBold; Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight }
+                    }
+                    Body { visible: app.diskInfo !== null && app.diskInfo.note !== ""; text: app.diskInfo ? app.diskInfo.note : ""; font.pixelSize: 12 }
                     Button { text: "Refresh"; Layout.topMargin: 4; onClicked: app.loadDisks() }
                     Item { Layout.fillHeight: true }
                 }
@@ -525,7 +592,7 @@ QQC2.ApplicationWindow {
                 ColumnLayout {
                     spacing: 10
                     Heading { text: "Ready to install" }
-                    Body { text: "Check your choices. When you click Install, the disk is erased and TwilightOS is copied to it. This takes about 5–15 minutes." }
+                    Body { text: "Check your choices. " + (app.option ? "Your other systems and their files are kept." : "When you click Install, the disk is erased.") + " This takes about 5–15 minutes." }
                     Item { Layout.preferredHeight: 6 }
                     Rectangle {
                         Layout.fillWidth: true
@@ -543,13 +610,14 @@ QQC2.ApplicationWindow {
                             Repeater {
                                 model: [
                                     ["Install to", app.disk + "  (" + (app.disks.find(d => d.path === app.disk) || { model: "" }).model + ")"],
-                                    ["Disk layout", "EFI system partition + btrfs with snapshots"],
+                                    ["Disk use", !app.option ? "Whole disk, everything on it is erased"
+                                        : app.option.mode === "free" ? "Empty space, " + app.size(app.option.size) : app.giveGb + " GB taken from " + app.option.name],
                                     ["Account", nameField.text.trim() + "  (" + userField.text + ")"],
                                     ["Computer name", hostField.text],
                                     ["Language", (app.locales.find(l => l[0] === app.lang) || ["", app.lang])[1]],
                                     ["Time zone", app.timezone],
                                     ["Keyboard", (app.keymaps.find(k => k[0] === app.keymap) || ["", app.keymap])[1]],
-                                    ["Boot menu", "TwilightOS bootloader (GRUB)"]]
+                                    ["Boot menu", app.option ? "TwilightOS and " + (app.others || "your other systems") : "TwilightOS"]]
                                 delegate: Item {
                                     required property var modelData
                                     Layout.columnSpan: 2
@@ -564,7 +632,12 @@ QQC2.ApplicationWindow {
                     RowLayout {
                         spacing: 10
                         Kirigami.Icon { source: "dialog-warning"; Layout.preferredWidth: 20; Layout.preferredHeight: 20; color: app.danger; isMask: true }
-                        Body { text: "Everything on " + app.disk + " will be erased."; color: app.danger }
+                        Body {
+                            text: !app.option ? "Everything on " + app.disk + " will be erased."
+                                : app.option.mode === "shrink" ? "Back up important files on " + app.option.name + " first, and keep the PC plugged in: its partition is being resized."
+                                : "Nothing on the other partitions is changed."
+                            color: app.option && app.option.mode === "free" ? app.subtext : app.danger
+                        }
                     }
                     Item { Layout.fillHeight: true }
                 }
@@ -608,10 +681,16 @@ QQC2.ApplicationWindow {
                         Layout.alignment: Qt.AlignHCenter
                         width: 72; height: 72; radius: 36
                         color: app.accent
-                        Text { anchors.centerIn: parent; text: "✓"; color: "#ffffff"; font.pixelSize: 36; font.weight: Font.Bold }
+                        Text { anchors.centerIn: parent; text: "✓"; color: app.accentText; font.pixelSize: 36; font.weight: Font.Bold }
                     }
                     Heading { text: "TwilightOS is installed"; horizontalAlignment: Text.AlignHCenter }
                     Body { text: "Remove the installation media, then restart to start using your new PC. Sign in as " + userField.text + "."; horizontalAlignment: Text.AlignHCenter }
+                    Body {
+                        visible: app.option !== null
+                        text: "Choose a system in the menu each time the PC starts."
+                            + (app.option && app.option.fs === "ntfs" ? " Windows checks its disk the first time it starts; let it finish." : "")
+                        horizontalAlignment: Text.AlignHCenter
+                    }
                     Item { Layout.fillHeight: true }
                 }
 
@@ -621,7 +700,7 @@ QQC2.ApplicationWindow {
                     Item { Layout.fillHeight: true }
                     Heading { text: "Setup couldn't finish"; horizontalAlignment: Text.AlignHCenter }
                     Body { text: app.status; color: app.danger; horizontalAlignment: Text.AlignHCenter }
-                    Body { text: "Nothing else on your PC was changed. The full log is in /run/twilightos-install/install.log."; horizontalAlignment: Text.AlignHCenter }
+                    Body { text: "The full log is in /run/twilightos-install/install.log."; horizontalAlignment: Text.AlignHCenter }
                     Item { Layout.fillHeight: true }
                 }
             }
