@@ -2151,7 +2151,7 @@ QQC2.ApplicationWindow {
                     required property var modelData
                     icon: "user-identity"; title: modelData.name; subtitle: modelData.user + "  ·  " + (modelData.admin ? "Administrator" : "Standard user")
                     Button { text: modelData.admin ? "Make standard user" : "Make administrator"; onClicked: us.set("admin", [modelData.path, !modelData.admin]) }
-                    Button { text: "Remove"; onClicked: us.set("remove", [modelData.uid]) }
+                    DangerButton { label: "Remove"; confirm: "Delete account and files?"; onConfirmed: us.set("remove", [modelData.uid]) }
                 }
             }
             Heading { text: "Add someone" }
