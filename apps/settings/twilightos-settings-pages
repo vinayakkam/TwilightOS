@@ -593,7 +593,7 @@ def get_network(uuid):
         live = _nm_fields(out("nmcli", "-t", "-f", "IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,GENERAL.HWADDR", "dev", "show", dev)) if dev else {}
         live_all = out("nmcli", "-t", "-f", "IP4.DNS", "dev", "show", dev) if dev else ""
         res["detail"] = {
-            "uuid": uuid, "name": f.get("connection.id", ""), "autoconnect": f.get("connection.autoconnect") == "yes",
+            "uuid": uuid, "name": f.get("connection.id", "").replace("\\:", ":"), "autoconnect": f.get("connection.autoconnect") == "yes",
             "metered": f.get("connection.metered", "unknown"), "method": f.get("ipv4.method", "auto"),
             "address": f.get("ipv4.addresses", ""), "gateway": f.get("ipv4.gateway", ""),
             "dns": f.get("ipv4.dns", ""), "ignoreAutoDns": f.get("ipv4.ignore-auto-dns") == "yes",
@@ -643,7 +643,7 @@ def get_vpn(_):
     for line in out("nmcli", "-t", "-f", "NAME,UUID,TYPE,ACTIVE", "con", "show").splitlines():
         p = re.split(r"(?<!\\):", line)
         if len(p) >= 4 and (p[2] == "vpn" or p[2] == "wireguard"):
-            vpns.append({"name": p[0], "uuid": p[1], "type": p[2], "active": p[3] == "yes"})
+            vpns.append({"name": p[0].replace("\\:", ":"), "uuid": p[1], "type": p[2], "active": p[3] == "yes"})
     return {"vpns": vpns, "openvpn": os.path.exists("/usr/lib/NetworkManager/VPN/nm-openvpn-service.name")}
 
 

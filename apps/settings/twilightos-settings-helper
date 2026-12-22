@@ -59,7 +59,7 @@ net-status)
     echo "airplane=$(airplane)"
     echo "wifi=$(nmcli radio wifi 2>/dev/null)"
     echo "wwan=$(nmcli radio wwan 2>/dev/null)"
-    c=$(nmcli -t -f TYPE,STATE,CONNECTION dev 2>/dev/null | grep ':connected:' | head -n1)
+    c=$(nmcli -t -e no -f TYPE,STATE,CONNECTION dev 2>/dev/null | grep ':connected:' | head -n1)
     echo "type=$(echo "$c" | cut -d: -f1)"
     echo "connection=$(echo "$c" | cut -d: -f3-)"
     ;;
@@ -139,7 +139,7 @@ qs-status)
     # everything Quick Settings shows, in one call
     echo "airplane=$(airplane)"
     echo "wifi=$(nmcli radio wifi 2>/dev/null)"
-    c=$(nmcli -t -f TYPE,STATE,CONNECTION dev 2>/dev/null | grep ':connected:' | head -n1)
+    c=$(nmcli -t -e no -f TYPE,STATE,CONNECTION dev 2>/dev/null | grep ':connected:' | head -n1)
     echo "type=$(echo "$c" | cut -d: -f1)"
     echo "conn=$(echo "$c" | cut -d: -f3-)"
     echo "signal=$(nmcli -t -f IN-USE,SIGNAL dev wifi list --rescan no 2>/dev/null | awk -F: '$1=="*"{print $2; exit}')"
