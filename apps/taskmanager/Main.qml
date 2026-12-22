@@ -128,6 +128,12 @@ QQC2.ApplicationWindow {
         app.selectedPids = [];
         app.selectedName = "";
     }
+    // click a column to sort by it; again to reverse
+    property int sortCol: 2
+    property bool sortDown: true
+    function sortBy(c) { if (sortCol === c) sortDown = !sortDown; else { sortCol = c; sortDown = c !== 0; } }
+    component SortArea: MouseArea { property int col; cursorShape: Qt.PointingHandCursor; onClicked: app.sortBy(col) }
+    function arrow(c) { return sortCol === c ? (sortDown ? "  ↓" : "  ↑") : ""; }
 
     // ================= Components =================
     component Label: Text {
@@ -296,18 +302,18 @@ QQC2.ApplicationWindow {
                         anchors.leftMargin: 20
                         anchors.rightMargin: 20
                         spacing: 0
-                        Sub { text: "Name"; Layout.fillWidth: true }
+                        Sub { text: "Name" + app.arrow(0); Layout.fillWidth: true; SortArea { anchors.fill: parent; col: 0 } }
                         ColumnLayout {
                             Layout.preferredWidth: 110
                             spacing: 0
                             Label { text: Math.round(cpuSensor.value || 0) + "%"; font.pixelSize: 16; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignRight }
-                            Sub { text: "CPU"; Layout.alignment: Qt.AlignRight }
+                            Sub { text: "CPU" + app.arrow(1); Layout.alignment: Qt.AlignRight; SortArea { anchors.fill: parent; anchors.margins: -10; anchors.topMargin: -26; col: 1 } }
                         }
                         ColumnLayout {
                             Layout.preferredWidth: 140
                             spacing: 0
                             Label { text: Math.round(memPct.value || 0) + "%"; font.pixelSize: 16; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignRight }
-                            Sub { text: "Memory"; Layout.alignment: Qt.AlignRight }
+                            Sub { text: "Memory" + app.arrow(2); Layout.alignment: Qt.AlignRight; SortArea { anchors.fill: parent; anchors.margins: -10; anchors.topMargin: -26; col: 2 } }
                         }
                     }
                 }
@@ -315,9 +321,10 @@ QQC2.ApplicationWindow {
                 KItemModels.KSortFilterProxyModel {
                     id: sortedApps
                     sourceModel: appsModel
-                    sortColumn: 3               // memory (RSS), biggest first
-                    sortRoleName: "Value"
-                    sortOrder: Qt.DescendingOrder
+                    sortColumn: app.sortCol
+                    sortRoleName: app.sortCol === 0 ? "display" : "Value"
+                    sortCaseSensitivity: Qt.CaseInsensitive
+                    sortOrder: app.sortDown ? Qt.DescendingOrder : Qt.AscendingOrder
                     filterKeyColumn: -1         // re-check a row when any column changes (memory arrives late)
                     // Hide kernel threads (they have no memory of their own) and apply
                     // the search box.
