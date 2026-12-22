@@ -27,14 +27,29 @@ QQC2.ApplicationWindow {
     color: base
 
     // ---------------- tokens ----------------
-    readonly property color base: Kirigami.Theme.backgroundColor
-    readonly property color textColor: Kirigami.Theme.textColor
+    // Colours come from the Qt palette: in apps run by the qml tool, Kirigami.Theme reads the
+    // colour scheme once at start and misses later changes; the palette follows them at once.
+    SystemPalette { id: pal }
+    // text on top of the accent colour: dark on pale accents (light mode, yellow, mint)
+    function luminance(c) {
+        const f = v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+    }
+    // The palette's highlight is the accent mixed 70:30 with the page colour; undo that, so
+    // the apps show exactly the colour picked in Settings (and it stays visible in light mode)
+    function unmix(h, bg) {
+        const c = (x, y) => Math.max(0, Math.min(1, (x - 0.3 * y) / 0.7));
+        return Qt.rgba(c(h.r, bg.r), c(h.g, bg.g), c(h.b, bg.b), 1);
+    }
+    readonly property color accentText: luminance(accent) > 0.18 ? "#10131f" : "#ffffff"
+    readonly property color base: pal.window
+    readonly property color textColor: pal.windowText
     readonly property color subtext: Qt.rgba(textColor.r, textColor.g, textColor.b, 0.66)
     readonly property color dim: Qt.rgba(textColor.r, textColor.g, textColor.b, 0.45)
     readonly property color card: Qt.rgba(textColor.r, textColor.g, textColor.b, 0.045)
     readonly property color border: Qt.rgba(textColor.r, textColor.g, textColor.b, 0.09)
-    readonly property color accent: Kirigami.Theme.highlightColor
-    readonly property color danger: "#ff6b81"
+    readonly property color accent: unmix(pal.highlight, pal.base)
+    readonly property color danger: luminance(base) > 0.4 ? "#b3261e" : "#ff6b81"
     readonly property string backend: "/usr/local/bin/twilightos-install"
 
     // the launcher passes --rundir=$XDG_RUNTIME_DIR (a private folder for the password hand-off)
@@ -201,7 +216,7 @@ QQC2.ApplicationWindow {
         Keys.onReturnPressed: if (enabledState) clicked()
         Keys.onEnterPressed: if (enabledState) clicked()
         Keys.onSpacePressed: if (enabledState) clicked()
-        Text { id: label; anchors.centerIn: parent; text: b.text; color: b.primary ? "#ffffff" : app.textColor; font.family: "Inter"; font.pixelSize: 14; font.weight: Font.DemiBold }
+        Text { id: label; anchors.centerIn: parent; text: b.text; color: b.primary ? app.accentText : app.textColor; font.family: "Inter"; font.pixelSize: 14; font.weight: Font.DemiBold }
         MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; cursorShape: b.enabledState ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: if (b.enabledState) b.clicked() }
     }
 
@@ -215,9 +230,92 @@ QQC2.ApplicationWindow {
     Shortcut { sequence: "Alt+N"; enabled: app.step <= 3; onActivated: app.goNext() }
     Shortcut { sequence: "Alt+B"; enabled: app.step >= 1 && app.step <= 3; onActivated: app.step-- }
     component Choice: QQC2.ComboBox {
+        id: cb
         Layout.fillWidth: true
         Layout.maximumWidth: 420
         font.family: "Inter"
+        // drawn here: the stock look keeps the colours it started with
+        leftPadding: 12
+        rightPadding: 34
+        contentItem: Text { text: cb.displayText; color: app.textColor; font.family: "Inter"; font.pixelSize: 13; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+        indicator: Kirigami.Icon { x: cb.width - width - 10; anchors.verticalCenter: parent.verticalCenter; width: 14; height: 14; source: "go-down"; isMask: true; color: app.subtext }
+        background: Rectangle {
+            implicitHeight: 34
+            radius: 6
+            color: Qt.rgba(app.textColor.r, app.textColor.g, app.textColor.b, cb.hovered ? 0.1 : 0.06)
+            border.color: cb.activeFocus ? app.accent : Qt.rgba(app.textColor.r, app.textColor.g, app.textColor.b, 0.2)
+            border.width: cb.activeFocus ? 2 : 1
+        }
+        delegate: QQC2.ItemDelegate {
+            id: opt
+            required property string modelData
+            required property int index
+            width: ListView.view ? ListView.view.width : implicitWidth
+            height: 34
+            highlighted: cb.highlightedIndex === index
+            contentItem: Text {
+                text: opt.modelData
+                color: opt.highlighted ? app.accentText : app.textColor
+                font.family: "Inter"
+                font.pixelSize: 13
+                font.weight: opt.index === cb.currentIndex ? Font.DemiBold : Font.Normal
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+            }
+            background: Rectangle { radius: 5; color: opt.highlighted ? app.accent : "transparent" }
+        }
+        popup: QQC2.Popup {
+            y: cb.height + 2
+            width: cb.width
+            height: Math.min(contentItem.implicitHeight + 8, 320)
+            padding: 4
+            contentItem: ListView {
+                clip: true
+                implicitHeight: contentHeight
+                model: cb.popup.visible ? cb.delegateModel : null
+                currentIndex: cb.highlightedIndex
+                boundsBehavior: Flickable.StopAtBounds
+                QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
+            }
+            background: Rectangle { radius: 8; color: pal.window; border.color: Qt.rgba(app.textColor.r, app.textColor.g, app.textColor.b, 0.2) }
+        }
+    }
+    component Slide: QQC2.Slider {
+        id: sld
+        implicitHeight: 24
+        background: Rectangle {
+            x: sld.leftPadding
+            y: sld.topPadding + (sld.availableHeight - height) / 2
+            width: sld.availableWidth; height: 4; radius: 2
+            color: Qt.rgba(app.textColor.r, app.textColor.g, app.textColor.b, 0.18)
+            Rectangle { width: sld.visualPosition * parent.width; height: 4; radius: 2; color: app.accent }
+        }
+        handle: Rectangle {
+            x: sld.leftPadding + sld.visualPosition * (sld.availableWidth - width)
+            y: sld.topPadding + (sld.availableHeight - height) / 2
+            width: 18; height: 18; radius: 9
+            color: app.accent
+            border.width: 4
+            border.color: sld.activeFocus ? app.textColor : pal.window
+        }
+    }
+    component Field: QQC2.TextField {
+        id: fld
+        Layout.fillWidth: true
+        font.family: "Inter"
+        leftPadding: 10
+        rightPadding: 10
+        color: app.textColor
+        placeholderTextColor: app.dim
+        selectionColor: app.accent
+        selectedTextColor: app.accentText
+        background: Rectangle {
+            implicitHeight: 36
+            radius: 6
+            color: Qt.rgba(app.textColor.r, app.textColor.g, app.textColor.b, 0.06)
+            border.color: fld.activeFocus ? app.accent : Qt.rgba(app.textColor.r, app.textColor.g, app.textColor.b, 0.2)
+            border.width: fld.activeFocus ? 2 : 1
+        }
     }
 
     // ---------------- layout: brand rail + page ----------------
@@ -380,13 +478,13 @@ QQC2.ApplicationWindow {
                         Layout.fillWidth: true
                         FieldLabel { text: "Your name" }
                         FieldLabel { text: "User name" }
-                        QQC2.TextField {
+                        Field {
                             id: nameField
                             Layout.fillWidth: true
                             placeholderText: "e.g. Alex Doe"
                             onTextEdited: if (!userField.touched) userField.text = app.suggestUser(text)
                         }
-                        QQC2.TextField {
+                        Field {
                             id: userField
                             property bool touched: false
                             Layout.fillWidth: true
@@ -396,11 +494,11 @@ QQC2.ApplicationWindow {
                         }
                         FieldLabel { text: "Password" }
                         FieldLabel { text: "Confirm password" }
-                        QQC2.TextField { id: passField; Layout.fillWidth: true; echoMode: TextInput.Password }
-                        QQC2.TextField { id: pass2Field; Layout.fillWidth: true; echoMode: TextInput.Password }
+                        Field { id: passField; Layout.fillWidth: true; echoMode: TextInput.Password }
+                        Field { id: pass2Field; Layout.fillWidth: true; echoMode: TextInput.Password }
                         FieldLabel { text: "Computer name" }
                         Item { width: 1; height: 1 }
-                        QQC2.TextField {
+                        Field {
                             id: hostField
                             Layout.fillWidth: true
                             text: "twilightos-pc"
