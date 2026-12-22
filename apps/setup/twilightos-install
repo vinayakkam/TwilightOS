@@ -52,6 +52,7 @@ done
 [[ -b "$DISK" ]] || { echo "not a disk: $DISK" >&2; exit 2; }
 [[ "$USERNAME" =~ ^[a-z_][a-z0-9_-]{0,30}$ ]] || { echo "bad user name" >&2; exit 2; }
 [[ "$HOSTNAME_" =~ ^[A-Za-z0-9-]{1,63}$ ]] || { echo "bad computer name" >&2; exit 2; }
+[[ "$KEYMAP" =~ ^[a-z]{2,10}(:[a-z0-9_-]+)?$ ]] || { echo "bad keyboard layout" >&2; exit 2; }
 [[ -f "/usr/share/zoneinfo/$TIMEZONE" ]] || { echo "bad time zone" >&2; exit 2; }
 case "$MODE" in
     erase) ;;
@@ -260,9 +261,20 @@ EOF
     sed -i "s/^#\(${LOCALE//./\\.} \)/\1/" "$TARGET/etc/locale.gen"
     grep -q "^en_US.UTF-8" "$TARGET/etc/locale.gen" || sed -i 's/^#\(en_US\.UTF-8 \)/\1/' "$TARGET/etc/locale.gen"
     echo "LANG=$LOCALE" > "$TARGET/etc/locale.conf"
-    echo "KEYMAP=$KEYMAP" > "$TARGET/etc/vconsole.conf"
+    # KEYMAP is a desktop layout, "layout" or "layout:variant"; the text console has its own names
+    local layout=${KEYMAP%%:*} variant="" console
+    [[ "$KEYMAP" == *:* ]] && variant=${KEYMAP#*:}
+    case "$layout" in
+        gb) console=uk ;;
+        in) console=us ;;
+        br) console=br-abnt2 ;;
+        jp) console=jp106 ;;
+        *)  console=$layout ;;
+    esac
+    [[ -n "$(find "$TARGET/usr/share/kbd/keymaps" -name "$console.map.gz" -print -quit)" ]] || console=us
+    echo "KEYMAP=$console" > "$TARGET/etc/vconsole.conf"
     mkdir -p "$TARGET/etc/X11/xorg.conf.d"
-    printf 'Section "InputClass"\n  Identifier "keyboard"\n  MatchIsKeyboard "on"\n  Option "XkbLayout" "%s"\nEndSection\n' "$KEYMAP" \
+    printf 'Section "InputClass"\n  Identifier "keyboard"\n  MatchIsKeyboard "on"\n  Option "XkbLayout" "%s"\n  Option "XkbVariant" "%s"\nEndSection\n' "$layout" "$variant" \
         > "$TARGET/etc/X11/xorg.conf.d/00-keyboard.conf"
     arch-chroot "$TARGET" locale-gen >/dev/null
     # Windows keeps the PC clock in local time; follow it so neither system shows the wrong time
