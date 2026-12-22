@@ -31,14 +31,16 @@ macOS-style conveniences, its own look, and an installed desktop that idles well
   own control panels.
 - **Zero CPU at idle.** An idle desktop uses 0.0% CPU for every process: the widgets are
   event-driven and there are no watchdog timers.
+- **Updates in Settings.** Settings › Update lists and installs system and app updates, and
+  a snapshot from before each one is kept.
 - **Setup, the installer.** A step-by-step installer like Windows Setup: language,
   disk, account, then a progress screen. It installs onto btrfs with snapshots and the
-  TwilightOS boot menu.
+  TwilightOS boot menu, on its own or **next to Windows or another Linux**.
 - **Themed boot and sign-in.** A GRUB boot menu, sign-in screen, lock screen and
   sign-out screen in the same style.
 - **Light and dark.** Twilight Dark and Twilight Light. Every TwilightOS widget and app
   follows the switch, as do the accent colours.
-- **Light on memory.** About 840 MB for an idle installed desktop, with zram swap and
+- **Light on memory.** About 900 MB for an idle installed desktop, with zram swap and
   idle background services trimmed. See [Performance](#performance).
 - **Ready to use.** Firefox, Dolphin, Konsole (with a TwilightOS greeting), Kate, Okular,
   Gwenview, Haruna (video and music), Spectacle, Ark, Discover, printing (CUPS) and a
@@ -134,6 +136,8 @@ Press the **Win/Meta** key or the dock's first button.
 
 **Win+A** (or a click on the network/volume icons) opens Quick Settings:
 - **Toggles:** Wi-Fi, Bluetooth, Airplane mode, Night light, Do not disturb and Dark mode.
+- **Wi-Fi networks:** the arrow on the Wi-Fi tile lists them. Click one, type its password
+  and connect, all inside the panel.
 - **Sliders:** volume and brightness.
 - **Footer:** battery status, plus buttons for Settings and Power.
 
@@ -233,8 +237,12 @@ it in the launcher.
 **Keyboard:** Alt+N goes to the next step, Alt+B goes back, and Tab moves between fields.
 
 **What Setup does:**
-- **Disk layout:** erases the chosen disk and creates GPT with a 1 GB EFI partition
-  (UEFI) or a BIOS boot partition (BIOS).
+- **Disk layout:** one of three, depending on what is on the disk:
+  - *Install next to* Windows or another Linux: that system gives up some free space
+    (you choose how much) and keeps its files. Its EFI partition is shared, never formatted.
+  - *Use the empty space:* only unallocated space is used.
+  - *Erase the whole disk:* creates GPT with a 1 GB EFI partition (UEFI) or a BIOS boot
+    partition (BIOS). Never preselected when the disk has another system on it.
 - **Filesystem:** btrfs with zstd compression and the subvolumes `@`, `@home`,
   `@snapshots`, `@var_log` and `@pkg`. Snapper is configured.
 - **System copy:** copies the system from the ISO, then removes the live session's
@@ -243,10 +251,13 @@ it in the launcher.
   account is locked.
 - **Region:** sets the time zone, language and keyboard you chose.
 - **Boot loader:** installs the TwilightOS GRUB boot menu, plus the fallback boot path
-  for firmware that forgets boot entries.
+  for firmware that forgets boot entries. When it shares the PC, the menu also lists the
+  other systems.
 
-> Setup uses the **whole disk**. Dual-boot partitioning isn't supported yet. Use a
-> separate disk, or partition by hand with KDE Partition Manager (included).
+> **Before installing next to Windows:** back up your files, choose **Restart** in Windows
+> (not Shut down, which leaves the disk in use), and keep the PC plugged in. Setup refuses to
+> resize a Windows partition that is still in use or locked with BitLocker. Windows may
+> check its disk the first time it starts afterwards.
 
 Installs typically take 5–15 minutes. The full log is in `/run/twilightos-install/install.log`.
 
@@ -265,9 +276,11 @@ Installs typically take 5–15 minutes. The full log is in `/run/twilightos-inst
 | **Ctrl+Shift+Esc** | Task Manager |
 | **Ctrl+Alt+Del** | Sign-out screen |
 | **Win+L** | Lock |
+| **Win+V** | Clipboard history |
+| **Win+.** | Emoji |
 | **Alt+Space** / **Alt+F2** | Search anything (KRunner) |
 | **Win+←/→/↑** | Snap or maximise windows |
-| **Print** | Screenshot (Spectacle) |
+| **Print** / **Win+Shift+S** | Screenshot (Spectacle) |
 | Top-left corner | Overview |
 
 ---
@@ -279,8 +292,8 @@ right after sign-in. "In use" is total − available, the Windows Task Manager f
 
 | | In use | Notes |
 |---|---|---|
-| **Installed system, idle desktop** | **≈ 840 MB** | 928 MB with a terminal open |
-| Live session (ISO), idle desktop | ≈ 1.0 GB | includes the live overlay kept in RAM |
+| **Installed system, idle desktop** | **≈ 900 MB** | about 990 MB with Files and a terminal open |
+| Live session (ISO), idle desktop | ≈ 950 MB | includes the live overlay kept in RAM |
 | CPU at idle, all processes | **0.0 %** | measured over 60 s with `top`; the VM's own virtual-hardware interrupts add about 1–2 % that real PCs don't have |
 
 Biggest processes on an idle desktop: plasmashell ≈ 250 MB and KWin ≈ 250 MB. Everything
@@ -338,7 +351,8 @@ build (kept as a workflow artifact for a week).
 | `plasmoids/` | Top bar and launcher widgets: Dusk launcher, Quick Settings, CPU/RAM meters, clock, active-window title |
 | `apps/settings` | Settings app (QML) and its shell helper |
 | `apps/taskmanager` | Task Manager (QML, KSysGuard models) |
-| `apps/setup` | Setup: the installer window and its root backend `twilightos-install` |
+| `apps/setup` | Setup: the installer window, its root backend `twilightos-install` and the disk scanner `twilightos-disks` |
+| `apps/common` | Parts shared by the apps and Quick Settings (Wi-Fi, spinner) |
 | `packages/` | PKGBUILDs for a build-time local repo; only those listed in `iso/packages.x86_64` are built |
 | `scripts/` | Build, GRUB-theme generation and VirtualBox test scripts |
 
@@ -347,10 +361,11 @@ build (kept as a workflow artifact for a week).
 ## Known limitations
 
 - Secure Boot is not supported yet (unsigned boot loader).
-- Setup installs to a whole disk only; no side-by-side install with Windows yet.
+- Installing next to another system needs a UEFI PC and a GPT disk. It can shrink NTFS and ext4 partitions;
+  for anything else, make some empty space first with KDE Partition Manager (included).
 - On BIOS machines the live ISO shows the plain boot menu (the themed one is UEFI);
   installed systems get the themed menu on both.
-- Updates come straight from Arch Linux (`sudo pacman -Syu` or Discover). There is no
+- Updates come straight from Arch Linux (Settings › Update, or `sudo pacman -Syu`). There is no
   TwilightOS update channel yet.
 
 ## Credits
