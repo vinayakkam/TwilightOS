@@ -5,4 +5,5 @@
 export QT_QUICK_CONTROLS_STYLE="${QT_QUICK_CONTROLS_STYLE:-org.kde.desktop}"
 # passwords (Wi-Fi, accounts) reach the back end through a private file in the run dir
 export QML_XHR_ALLOW_FILE_WRITE=1
-exec /usr/lib/qt6/bin/qml /usr/share/twilightos/settings/Main.qml -- "$@" "--rundir=${XDG_RUNTIME_DIR:-/tmp}"
+# a widget app gets the desktop's own file and colour dialogs; plain QML falls back to crude ones
+exec /usr/lib/qt6/bin/qml --apptype widget /usr/share/twilightos/settings/Main.qml -- "$@" "--rundir=${XDG_RUNTIME_DIR:-/tmp}"
