@@ -89,6 +89,25 @@ PlasmoidItem {
         onTriggered: root.refresh()
     }
 
+    // volume keys, network and charger changes show at once
+    Loader { id: watch; source: "Watch.qml" }
+    Connections {
+        target: watch.item
+        ignoreUnknownSignals: true
+        function onVolume(percent, muted) {
+            if (root.pendingVol >= 0) return;       // our own slider is moving
+            const o = Object.assign({}, root.st);
+            o.vol = percent; o.muted = muted ? "yes" : "no";
+            root.st = o;
+        }
+        function onOther() { refreshLater.restart(); }
+    }
+    function stepVolume(d) {
+        const v = Math.max(0, Math.min(100, (+st.vol || 0) + d));
+        set("vol", v);
+        sh_volume(v);
+    }
+
     // ---------------- icons from state ----------------
     readonly property string netIcon: {
         if (st.type === "ethernet") return "network-wired-activated";
@@ -525,7 +544,7 @@ PlasmoidItem {
             visible: root.page === "main" && root.st.bright !== undefined
             iconName: "brightness-high"
             value: +root.st.bright || 0
-            onMoved: (v) => root.sh_bright(Math.round(v))
+            onMoved: (v) => { root.set("bright", Math.round(v)); root.sh_bright(Math.round(v)); }
         }
 
         Rectangle { visible: root.page === "main"; Layout.fillWidth: true; Layout.preferredHeight: 1; color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.08) }
