@@ -124,9 +124,22 @@ QQC2.ApplicationWindow {
 
     function endTask() {
         if (app.selectedPids.length === 0) return;
-        controller.sendSignal(app.selectedPids, 4);   // Signal.TerminateSignal
-        app.selectedPids = [];
-        app.selectedName = "";
+        // ask first; the same task again (it is still there) is forced to stop
+        controller.sendSignal(app.selectedPids, app.stuck ? 5 : 4);   // KillSignal : TerminateSignal
+        app.askedPids = app.selectedPids;
+    }
+    property var askedPids: []
+    readonly property bool stuck: selectedPids.length > 0 && JSON.stringify(askedPids) === JSON.stringify(selectedPids)
+    // forget the selection once the task is gone
+    Timer {
+        interval: 700; repeat: true
+        running: app.selectedPids.length > 0 && app.page === "processes"
+        onTriggered: {
+            const x = new XMLHttpRequest();
+            x.open("GET", "file:///proc/" + app.selectedPids[0] + "/stat", false);
+            try { x.send(); } catch (e) { return; }
+            if (!x.responseText || /\) Z /.test(x.responseText)) { app.selectedPids = []; app.askedPids = []; app.selectedName = ""; }
+        }
     }
     // click a column to sort by it; again to reverse
     property int sortCol: 2
@@ -288,7 +301,7 @@ QQC2.ApplicationWindow {
                         }
                     }
                     Button { text: "Run new task"; iconName: "list-add"; onClicked: exec.run("krunner") }
-                    Button { text: "End task"; iconName: "dialog-cancel"; primary: true; enabledState: app.selectedPids.length > 0; onClicked: app.endTask() }
+                    Button { text: app.stuck ? "Force stop" : "End task"; iconName: "dialog-cancel"; primary: true; enabledState: app.selectedPids.length > 0; onClicked: app.endTask() }
                 }
 
                 // Totals header (Windows-style column headers with live totals)
