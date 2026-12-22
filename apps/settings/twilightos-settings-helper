@@ -208,11 +208,14 @@ recent-clear)
     ;;
 storage-get)
     df -h / | awk 'NR==2{print "root_used="$3; print "root_size="$2; print "root_pct="$5}'
-    echo "cache=$(du -sh "$HOME/.cache" 2>/dev/null | cut -f1)"
+    echo "cache=$(du -sh "$HOME/.cache/thumbnails" 2>/dev/null | cut -f1)"
     echo "trash=$(du -sh "$HOME/.local/share/Trash" 2>/dev/null | cut -f1)"
     ;;
 storage-clean)
-    rm -rf "$HOME/.cache/thumbnails" "$HOME"/.local/share/Trash/files/* "$HOME"/.local/share/Trash/info/* 2>/dev/null
+    rm -rf "$HOME/.cache/thumbnails"
+    # everything inside, hidden files too
+    find "$HOME/.local/share/Trash/files" "$HOME/.local/share/Trash/info" -mindepth 1 -delete 2>/dev/null
+    rm -f "$HOME/.local/share/Trash/directorysizes"
     ;;
 panel)
     # TwilightOS layout tweaks, applied live through Plasma's scripting interface.

@@ -836,7 +836,7 @@ QQC2.ApplicationWindow {
                     Setting {
                         icon: "edit-clear-history"
                         title: "Clean up"
-                        subtitle: "Thumbnail cache " + (app.storage.cache || "0") + " · Trash " + (app.storage.trash || "0")
+                        subtitle: "Picture previews " + (app.storage.cache || "0") + " · Trash " + (app.storage.trash || "0")
                         Button { text: "Clean now"; onClicked: sh.run("storage-clean", () => app.refresh("storage")) }
                     }
 
