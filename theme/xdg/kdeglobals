@@ -19,4 +19,11 @@ SingleClick=false
 AnimationDurationFactor=0.7
 
 [Icons]
-Theme=TwilightOS
+Theme=TwilightOS-Colour
+
+# file dialogs: thumbnails big enough to recognise a picture
+[KFileDialog Settings]
+Show Inline Previews=true
+treeViewIconSize=64
+detailViewIconSize=64
+iconViewIconSize=128
