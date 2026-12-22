@@ -36,6 +36,7 @@ file_permissions=(
   ["/usr/local/bin/twilightos-update-check"]="0:0:755"
   ["/usr/local/bin/twilightos-settings-root"]="0:0:755"
   ["/usr/local/bin/twilightos-wifi"]="0:0:755"
+  ["/usr/local/bin/twilightos-disks"]="0:0:755"
   ["/usr/local/bin/twilightos-taskmanager"]="0:0:755"
   ["/usr/local/bin/twilightos-setup"]="0:0:755"
   ["/usr/local/bin/twilightos-install"]="0:0:755"

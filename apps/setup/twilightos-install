@@ -17,30 +17,8 @@ TARGET=/mnt/twilightos-target
 SFS=/run/archiso/bootmnt/arch/x86_64/airootfs.sfs
 KERNEL=/run/archiso/bootmnt/arch/boot/x86_64/vmlinuz-linux
 
-# ---------------------------------------------------------------- disk list
-list_disks() {
-    # the disk holding the live medium must not be offered
-    local live
-    live=$(findmnt -no SOURCE /run/archiso/bootmnt 2>/dev/null | xargs -r lsblk -no PKNAME 2>/dev/null | head -n1 || true)
-    local first=1 line NAME SIZE MODEL TYPE TRAN RM RO
-    printf '['
-    while IFS= read -r line; do
-        eval "$line"    # lsblk -P prints NAME="sda" SIZE="..." with the values quoted
-        [[ "$TYPE" == disk && "$RO" == 0 && "$NAME" != "${live:-none}" ]] || continue
-        [[ "$NAME" == loop* || "$NAME" == sr* || "$NAME" == zram* ]] && continue
-        (( SIZE >= 20 * 1024 * 1024 * 1024 )) || continue
-        MODEL=${MODEL//\"/}; MODEL=${MODEL:-Disk}
-        (( first )) || printf ','
-        first=0
-        printf '{"path":"/dev/%s","size":%s,"model":"%s","bus":"%s","removable":%s}' \
-            "$NAME" "$SIZE" "$MODEL" "$TRAN" "$([[ $RM == 1 ]] && echo true || echo false)"
-    done < <(lsblk -P -d -b -o NAME,SIZE,MODEL,TYPE,TRAN,RM,RO)
-    printf ']\n'
-}
-
 if [[ "${1:-}" == "--list-disks" ]]; then
-    list_disks
-    exit 0
+    exec /usr/local/bin/twilightos-disks
 fi
 
 # ---------------------------------------------------------------- arguments
@@ -138,7 +116,7 @@ install_system() {
           "$TARGET"/etc/mkinitcpio.conf.d/archiso.conf \
           "$TARGET"/etc/systemd/journald.conf.d/volatile-storage.conf \
           "$TARGET"/etc/systemd/logind.conf.d/do-not-suspend.conf \
-          "$TARGET"/usr/local/bin/{twilightos-live-user,twilightos-memreport,twilightos-install,twilightos-setup,choose-mirror,Installation_guide,livecd-sound} \
+          "$TARGET"/usr/local/bin/{twilightos-live-user,twilightos-memreport,twilightos-install,twilightos-disks,twilightos-setup,choose-mirror,Installation_guide,livecd-sound} \
           "$TARGET"/usr/share/applications/org.twilightos.setup.desktop \
           "$TARGET"/root/.automated_script.sh "$TARGET"/root/.zlogin
     rm -rf "$TARGET"/usr/share/twilightos/setup "$TARGET"/etc/systemd/system/etc-pacman.d-gnupg.mount

@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""TwilightOS Setup: what is on each disk, and how TwilightOS could go next to it.
+
+Prints JSON, one entry per disk of 20 GB or more (the live medium is left out):
+  {"path", "size", "model", "bus", "removable", "systems": ["Windows", "Ubuntu 26.04"],
+   "note": why installing alongside is not possible, or "",
+   "alongside": [{"mode": "free",   "size": bytes, "start": sector, "end": sector},
+                 {"mode": "shrink", "part": "/dev/sda3", "fs": "ntfs", "name": "Windows",
+                  "size": bytes, "max": most bytes it can give up}]}
+Only reads: file systems are mounted read-only, and resize tools run in their check mode.
+Run as root.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+GB = 1024 ** 3
+MIN = 20 * GB               # smallest space TwilightOS installs to
+ESP = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
+SKIP_TYPES = {ESP, "e3c9e316-0b5c-4db8-817d-f92df00215ae",      # EFI, Microsoft reserved
+              "de94bba4-06d1-4d40-a16a-bfd50179d6ac"}           # Windows recovery
+
+
+def run(*cmd, timeout=60):
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout,
+                           env={**os.environ, "LC_ALL": "C"})
+        return p.returncode, p.stdout + p.stderr
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 127, str(e)
+
+
+def os_release(root):
+    if os.path.isdir(os.path.join(root, "usr/share/twilightos")):
+        return "TwilightOS"         # its os-release says Arch Linux
+    for f in ("etc/os-release", "usr/lib/os-release"):
+        try:
+            with open(os.path.join(root, f), encoding="utf-8", errors="replace") as fh:
+                kv = dict(l.rstrip("\n").split("=", 1) for l in fh if "=" in l)
+            return (kv.get("PRETTY_NAME") or kv.get("NAME") or "Linux").strip("\"'")
+        except (OSError, ValueError):
+            continue
+    return ""
+
+
+def identify(part, fs):
+    """Name of the operating system on a partition, or "" """
+    opts = {"ntfs": ["-t", "ntfs3", "-o", "ro"], "ext4": ["-o", "ro,noload"], "xfs": ["-o", "ro,norecovery"],
+            "btrfs": ["-o", "ro"], "ext3": ["-o", "ro,noload"]}.get(fs)
+    if opts is None:
+        return ""
+    with tempfile.TemporaryDirectory(prefix="twilightos-probe-") as d:
+        if run("mount", *opts, part, d)[0] != 0:
+            # ntfs3 refuses a volume Windows didn't close; ntfs-3g can still read it
+            if fs != "ntfs" or run("ntfs-3g", "-o", "ro", part, d)[0] != 0:
+                return ""
+        try:
+            if fs == "ntfs":
+                names = {n.lower() for n in os.listdir(d)}
+                win = next((n for n in os.listdir(d) if n.lower() == "windows"), None)
+                return "Windows" if win and ("users" in names or os.path.isdir(os.path.join(d, win, "System32"))) else ""
+            for sub in ("", "@", "root", "@rootfs"):        # btrfs subvolume names used by distros
+                name = os_release(os.path.join(d, sub))
+                if name:
+                    return name
+            return ""
+        finally:
+            run("umount", d)
+
+
+def shrinkable(part, fs, size):
+    """-> (bytes the file system can give up, reason it can't)"""
+    if fs == "ntfs":
+        code, o = run("ntfsresize", "--info", "--no-progress-bar", part, timeout=120)
+        m = re.search(r"You might resize at (\d+) bytes", o)
+        if not m:
+            if re.search(r"hibernat|dirty|scheduled for check|unclean|inconsisten", o, re.I):
+                return 0, "Windows wasn't fully shut down. Start Windows, choose Restart (not Shut down), then boot this USB again."
+            return 0, "The Windows partition can't be made smaller from here. Shrink it in Windows with Disk Management, then come back."
+        need = int(m.group(1))
+    elif fs == "ext4":
+        code, o = run("resize2fs", "-P", part)
+        m = re.search(r"minimum size of the filesystem: (\d+)", o)
+        bs = re.search(r"Block size:\s+(\d+)", run("dumpe2fs", "-h", part)[1])
+        if not m or not bs:
+            return 0, ""
+        need = int(m.group(1)) * int(bs.group(1))
+    else:
+        return 0, ""
+    # leave the other system room to breathe: 10% of what it uses, at least 4 GB
+    return max(0, size - need - max(4 * GB, need // 10)), ""
+
+
+def describe(disk, live):
+    path = disk["path"]
+    d = {"path": path, "size": disk["size"], "model": (disk.get("model") or "Disk").strip(), "bus": disk.get("tran") or "",
+         "removable": bool(disk.get("rm")), "systems": [], "note": "", "alongside": []}
+    kids = disk.get("children") or []
+    for k in kids:
+        k["os"] = identify(k["path"], k.get("fstype")) if not k.get("mountpoints") or k["mountpoints"] == [None] else ""
+        if k["os"] and k["os"] not in d["systems"]:
+            d["systems"].append(k["os"])
+    locked = any((k.get("fstype") or "").lower() == "bitlocker" for k in kids)
+    if locked:
+        d["systems"].append("Windows (BitLocker)")
+    if not kids:
+        return d
+    if disk.get("pttype") != "gpt" or not os.path.isdir("/sys/firmware/efi"):
+        d["note"] = "Installing next to another system needs a UEFI PC and a GPT disk."
+        return d
+
+    code, o = run("sfdisk", "--json", path)
+    try:
+        t = json.loads(o[o.index("{"):])["partitiontable"]
+    except (ValueError, KeyError):
+        return d
+    ss = t.get("sectorsize", 512)
+    align = 1024 * 1024 // ss
+    # unused space: gaps between partitions, largest first
+    parts = sorted(t.get("partitions", []), key=lambda p: p["start"])
+    gaps, pos = [], max(t["firstlba"], align)
+    for p in parts + [{"start": t["lastlba"] + 1, "size": 0}]:
+        start = (pos + align - 1) // align * align
+        end = p["start"] // align * align - 1
+        if (end - start + 1) * ss >= MIN:
+            gaps.append({"mode": "free", "size": (end - start + 1) * ss, "start": start, "end": end})
+        pos = max(pos, p["start"] + p["size"])
+    d["alongside"] = sorted(gaps, key=lambda g: -g["size"])
+
+    types = {p["node"]: p["type"].lower() for p in parts}
+    for k in kids:
+        if types.get(k["path"]) in SKIP_TYPES or k.get("fstype") not in ("ntfs", "ext4") or k["size"] < MIN + 4 * GB:
+            continue
+        if any(k.get("mountpoints") or []):
+            continue
+        room, why = shrinkable(k["path"], k["fstype"], k["size"])
+        if room >= MIN:
+            d["alongside"].append({"mode": "shrink", "part": k["path"], "fs": k["fstype"],
+                                   "name": k["os"] or k.get("label") or k.get("partlabel") or k["path"],
+                                   "size": k["size"], "max": room // GB * GB})
+        elif why and not d["note"]:
+            d["note"] = why
+    if not d["alongside"] and not d["note"]:
+        d["note"] = ("Windows is encrypted with BitLocker. In Windows, shrink its drive by 20 GB or more in Disk Management, then come back."
+                     if locked else "There isn't 20 GB to spare on this disk for a second system.")
+    return d
+
+
+def main():
+    code, o = run("findmnt", "-no", "SOURCE", "/run/archiso/bootmnt")
+    live = o.strip() if code == 0 else ""
+    if live:
+        live = "/dev/" + (run("lsblk", "-no", "PKNAME", live)[1].split() or [os.path.basename(live)])[0]
+    code, o = run("lsblk", "-J", "-b", "-o", "NAME,PATH,SIZE,MODEL,TYPE,TRAN,RM,RO,FSTYPE,LABEL,PARTLABEL,PTTYPE,MOUNTPOINTS")
+    disks = []
+    for x in json.loads(o)["blockdevices"]:
+        if x["type"] == "disk" and not x["ro"] and x["path"] != live and x["size"] >= MIN \
+                and not re.match(r"/dev/(loop|sr|zram|ram)", x["path"]):
+            disks.append(describe(x, live))
+    print(json.dumps(disks, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
