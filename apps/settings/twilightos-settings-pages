@@ -652,7 +652,11 @@ def set_vpn(key, args):
         path = args[0]
         if not os.path.isfile(path):
             return fail("File not found")
-        typ = "wireguard" if path.endswith(".conf") else "openvpn"
+        try:        # OpenVPN files are often called .conf too, so look inside
+            with open(path, errors="replace") as f:
+                typ = "wireguard" if re.search(r"^\s*\[Interface\]", f.read(65536), re.M | re.I) else "openvpn"
+        except OSError:
+            return fail("Could not read that file")
         code, _, err = run("nmcli", "connection", "import", "type", typ, "file", path, timeout=60)
         return ok("Added") if code == 0 else fail(err.strip() or "Could not import")
     return set_network(key, args)
