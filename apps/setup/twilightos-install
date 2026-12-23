@@ -246,7 +246,7 @@ CursorTheme=breeze_cursors
 
 [General]
 DisplayServer=wayland
-GreeterEnvironment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell
+GreeterEnvironment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell,QML_XHR_ALLOW_FILE_READ=1
 
 [Wayland]
 CompositorCommand=kwin_wayland --drm --no-lockscreen --no-global-shortcuts --locale1
@@ -318,6 +318,23 @@ EOF
     grep -q '^GRUB_THEME=' "$TARGET/etc/default/grub" || echo 'GRUB_THEME="/boot/grub/themes/twilightos/theme.txt"' >> "$TARGET/etc/default/grub"
     # "TwilightOS", not "TwilightOS Linux", in the boot menu
     sed -i 's/OS="${GRUB_DISTRIBUTOR} Linux"/OS="${GRUB_DISTRIBUTOR}"/' "$TARGET/etc/grub.d/10_linux"
+    # "TwilightOS (linux kernel)", not "TwilightOS, with Linux linux"
+    sed -i 's/"%s, with Linux %s"/"%s (%s kernel)"/' "$TARGET/etc/grub.d/10_linux"
+    # classes, so these entries get an icon too
+    sed -i '/echo "submenu /s/ \\\$menuentry_id_option/ --class advanced&/' "$TARGET/etc/grub.d/10_linux" "$TARGET/etc/grub.d/30_os-prober"
+    sed -i '/menuentry .*LABEL/s/ \\\$menuentry_id_option/ --class efi&/' "$TARGET/etc/grub.d/30_uefi-firmware"
+    # Restart and Shut down at the end of the menu, like on the installer
+    cat > "$TARGET/etc/grub.d/90_twilightos" <<'EOF'
+#!/bin/sh
+exec tail -n +3 "$0"
+menuentry 'Restart' --class reboot --unrestricted {
+	reboot
+}
+menuentry 'Shut down' --class shutdown --unrestricted {
+	halt
+}
+EOF
+    chmod 755 "$TARGET/etc/grub.d/90_twilightos"
     # drop GRUB's "(EFI BootNext)" entries: they repeat every system and firmware device
     echo 'GRUB_DISABLE_BOOTNEXT=true' >> "$TARGET/etc/default/grub"
     # list the other systems on this PC (any disk) in the boot menu, also after kernel updates
