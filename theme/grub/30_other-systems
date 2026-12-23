@@ -1,0 +1,287 @@
+#!/usr/bin/env python3
+"""GRUB menu entries for Linux systems that os-prober misses (run by grub-mkconfig).
+
+os-prober only looks at the top of a file system, so it doesn't see systems that live in a btrfs
+subvolume (CachyOS, Fedora, openSUSE, Arch with "@") or keep their kernels on the EFI partition.
+Those are started through their own boot loader (GRUB, systemd-boot, Limine, rEFInd), which keeps
+working after their kernel updates. Without one (a PC without UEFI), the kernel is started directly.
+It also works on other distributions, to list TwilightOS there: copy it to /etc/grub.d.
+Everything is mounted read-only. Whatever goes wrong here must never stop grub-mkconfig.
+"""
+import glob
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+ESP = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
+LOADERS = ("shimx64.efi", "grubx64.efi", "systemd-bootx64.efi", "refind_x64.efi", "limine_x64.efi", "limine-x64.efi",
+           "limine.efi", "limine_x86_64.efi", "bootx64.efi", "elilo.efi")
+SKIP_DIRS = {"boot", "microsoft", "linux", "tools", "memtest86", "memtest86+"}
+if os.path.isdir("/usr/share/twilightos"):
+    SKIP_DIRS.add("twilightos")                 # this system's own
+SUBVOLUMES = ("@", "root", "@rootfs", "@root", "ROOT")
+OPAQUE = {"crypto_LUKS", "LVM2_member", "zfs_member", "linux_raid_member"}
+
+
+def run(*cmd, timeout=90):
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout,
+                           env={**os.environ, "LC_ALL": "C"})
+        return p.stdout if p.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def read(path, limit=8 << 20):
+    try:
+        with open(path, "rb") as f:
+            return f.read(limit).decode("latin-1")
+    except OSError:
+        return ""
+
+
+class Mounted:
+    """A partition, mounted read-only for a moment (or where it already is)."""
+    def __init__(self, dev, fs, extra=""):
+        self.dev, self.fs, self.extra, self.dir, self.own = dev, fs, extra, None, False
+
+    def __enter__(self):
+        d = tempfile.mkdtemp(prefix="other-systems-")
+        safe = {"ext4": ",noload", "ext3": ",noload", "xfs": ",norecovery", "btrfs": ",rescue=nologreplay"}.get(self.fs, "")
+        tries = ["ro" + safe + self.extra, "ro" + self.extra]
+        used = [l.split()[1] for l in read("/proc/mounts").splitlines() if l.split()[0] == self.dev]
+        if used:
+            tries.append("rw" + self.extra)     # in use already, so "ro" is refused; only read here all the same
+        for opts in tries:
+            if subprocess.run(["mount", "-t", self.fs, "-o", opts, self.dev, d], capture_output=True).returncode == 0:
+                self.dir, self.own = d, True
+                return self
+        os.rmdir(d)
+        if not self.extra:
+            self.dir = used[0] if used else None
+        return self
+
+    def __exit__(self, *_):
+        if self.own:
+            subprocess.run(["umount", "-l", self.dir], capture_output=True)
+            try:
+                os.rmdir(self.dir)
+            except OSError:
+                pass
+
+
+def partitions():
+    out = []
+    for dev in run("lsblk", "-lnpo", "NAME,TYPE").splitlines():
+        name, kind = (dev.split() + [""])[:2]
+        if kind != "part":
+            continue
+        kv = dict(l.split("=", 1) for l in run("blkid", "-p", "-o", "export", name).splitlines() if "=" in l)
+        out.append({"dev": name, "fs": kv.get("TYPE", ""), "uuid": kv.get("UUID", "").replace("\\", ""),
+                    "partuuid": kv.get("PART_ENTRY_UUID", ""), "esp": kv.get("PART_ENTRY_TYPE", "").lower() == ESP})
+    return out
+
+
+def look_at(root):
+    """-> name and id of the Linux system in this folder, or None"""
+    for f in ("etc/os-release", "usr/lib/os-release"):
+        kv = dict(l.split("=", 1) for l in read(os.path.join(root, f)).splitlines() if "=" in l)
+        name = (kv.get("PRETTY_NAME") or kv.get("NAME") or "").strip("\"' ")
+        if name:
+            if os.path.isdir(os.path.join(root, "usr/share/twilightos")):
+                return "TwilightOS", "twilightos"
+            return name, kv.get("ID", "linux").strip("\"' ").lower()
+    return None
+
+
+def kernels(folder):
+    found = []
+    for k in sorted(glob.glob(os.path.join(folder, "vmlinuz-*"))):
+        k = os.path.basename(k)
+        v = k[len("vmlinuz-"):]
+        if "rescue" in v or "fallback" in v:
+            continue
+        images = [i for i in (f"initramfs-{v}.img", f"initrd.img-{v}", f"initrd-{v}", f"initrd-{v}.img")
+                  if os.path.exists(os.path.join(folder, i))]
+        if images:
+            ucode = [u for u in ("intel-ucode.img", "amd-ucode.img") if os.path.exists(os.path.join(folder, u))]
+            found.append((k, ucode + images[:1]))
+    return found
+
+
+def describe(part, root, prefix, sub):
+    """What is needed to start the system in this folder"""
+    known = look_at(root)
+    if not known:
+        return None
+    s = {"name": known[0], "id": known[1], "dev": part["dev"], "uuid": part["uuid"], "sub": sub,
+         "ids": {part["uuid"].lower(), part["partuuid"].lower()}, "boot": None, "loader": None}
+    if kernels(os.path.join(root, "boot")):
+        s["boot"] = (part["uuid"], prefix + "/boot", kernels(os.path.join(root, "boot")))
+    for line in read(os.path.join(root, "etc/fstab")).splitlines():
+        f = line.split()
+        if len(f) > 2 and not line.lstrip().startswith("#") and f[1] in ("/boot", "/boot/"):
+            s["bootdev"] = f[0].split("=", 1)[-1].strip('"').lower()
+            if s["bootdev"] != part["uuid"].lower():
+                s["ids"].add(s["bootdev"])
+    s["ids"].discard("")
+    return s
+
+
+def systems(parts, own):
+    found = []
+    for p in parts:
+        if p["fs"] not in ("btrfs", "ext4", "ext3", "xfs", "f2fs") or p["uuid"] == own:
+            continue
+        s = None
+        with Mounted(p["dev"], p["fs"]) as m:
+            if m.dir:
+                sub = ""
+                if p["fs"] == "btrfs" and m.own:
+                    sub = run("findmnt", "-n", "-o", "FSROOT", m.dir).strip().strip("/")
+                s = describe(p, m.dir, "/" + sub if sub else "", sub)
+        if not s and p["fs"] == "btrfs":
+            with Mounted(p["dev"], "btrfs", ",subvolid=5") as m:
+                for sub in SUBVOLUMES if m.dir else ():
+                    s = describe(p, os.path.join(m.dir, sub), "/" + sub, sub)
+                    if s:
+                        break
+        if s and not s["boot"] and s.get("bootdev"):
+            b = next((x for x in parts if s["bootdev"] in (x["uuid"].lower(), x["partuuid"].lower(), x["dev"])), None)
+            if b:
+                with Mounted(b["dev"], b["fs"]) as m:
+                    if m.dir and kernels(m.dir):
+                        s["boot"] = (b["uuid"], "", kernels(m.dir))
+        if s:
+            found.append(s)
+    return found
+
+
+def loaders(parts, mine):
+    """Boot loaders of other Linux systems on the EFI partitions (not one that belongs to `mine`)"""
+    found = []
+    for p in parts:
+        if not p["esp"]:
+            continue
+        with Mounted(p["dev"], "vfat") as m:
+            if not m.dir:
+                continue
+            efi = next((os.path.join(m.dir, d) for d in os.listdir(m.dir) if d.lower() == "efi"), None)
+            if not efi:
+                continue
+            entries = "".join(read(f) for f in glob.glob(os.path.join(m.dir, "loader/entries/*.conf")))
+            limine = "".join(read(f) for g in ("limine.conf", "limine/limine.conf", "EFI/*/limine.conf", "boot/limine.conf")
+                             for f in glob.glob(os.path.join(m.dir, g)))
+            here = []
+            names = sorted(os.listdir(efi))
+            for d in names:
+                if d.lower() in SKIP_DIRS or not os.path.isdir(os.path.join(efi, d)):
+                    continue
+                files = {f.lower(): f for f in os.listdir(os.path.join(efi, d))}
+                exe = next((files[l] for l in LOADERS if l in files), None)
+                if not exe:
+                    continue
+                text = d + "\n"
+                if "systemd-boot" in exe.lower() or "refind" in exe.lower():
+                    text += entries
+                elif "limine" in exe.lower() or d.lower() == "limine":
+                    text += limine
+                else:
+                    text += read(os.path.join(efi, d, "grub.cfg")) + read(os.path.join(efi, d, files.get("grubx64.efi", exe)))
+                here.append({"dir": d, "path": f"/{os.path.basename(efi)}/{d}/{exe}", "uuid": p["uuid"], "text": text.lower()})
+            # only the common path EFI/BOOT: another system's if its settings are next to it
+            low = {n.lower(): n for n in names}
+            if not here and "boot" in low and (limine or entries):
+                files = {f.lower(): f for f in os.listdir(os.path.join(efi, low["boot"]))}
+                if "bootx64.efi" in files and not SKIP_DIRS & set(low) - {"boot", "linux", "tools"}:
+                    here.append({"dir": "Linux", "path": f"/{os.path.basename(efi)}/{low['boot']}/{files['bootx64.efi']}",
+                                 "uuid": p["uuid"], "text": (limine + entries).lower()})
+            found += [l for l in here if not any(i in l["text"] for i in mine)]
+    return found
+
+
+def quote(s):
+    return re.sub(r"[^\w .,:()+/-]", "", s).strip() or "Linux"
+
+
+def private_mounts():
+    """Nothing mounted here is seen by the desktop, which would open it and keep it busy"""
+    try:
+        os.unshare(os.CLONE_NEWNS)
+        subprocess.run(["mount", "--make-rprivate", "/"], capture_output=True)
+    except (AttributeError, OSError):
+        pass
+
+
+def main():
+    private_mounts()
+    parts = partitions()
+    own = run("findmnt", "-n", "-o", "UUID", "/").strip()
+    if not own:
+        dev = run("findmnt", "-n", "-v", "-o", "SOURCE", "/").strip()
+        own = next((p["uuid"] for p in parts if p["dev"] == dev), "")
+    mine = {i.lower() for i in (own, run("findmnt", "-n", "-o", "UUID", "/boot").strip()) if len(i) > 9}
+    listed = {l.split(":")[0].split("@")[0] for l in run("os-prober").splitlines()}
+    others = [s for s in systems(parts, own) if not (s["dev"] in listed and run("linux-boot-prober", s["dev"]))]
+    done = [s for s in systems(parts, own) if s["dev"] not in {o["dev"] for o in others}] if listed else []
+
+    spare = []
+    if os.path.isdir("/sys/firmware/efi"):
+        for l in loaders(parts, mine):
+            hit = lambda s: any(i in l["text"] for i in s["ids"])
+            named = lambda s: s["id"] != "linux" and (s["id"] in l["dir"].lower() or s["name"].lower() in l["text"])
+            match = next((s for s in others if hit(s)), None)
+            if not match and any(hit(s) for s in done):
+                continue                        # os-prober lists that one already
+            match = match or next((s for s in others if named(s)), None)
+            if match:
+                match["loader"] = match["loader"] or l
+            elif not any(named(s) for s in done):
+                spare.append(l)
+        # one system and one loader left over: they belong together
+        alone = [s for s in others if not s["loader"] and not s["boot"]]
+        if len(alone) == 1 and len(spare) == 1:
+            alone[0]["loader"] = spare.pop()
+    # a loader whose system can't be looked into, because it is encrypted; otherwise it is a leftover
+    if not any(p["fs"] in OPAQUE for p in parts):
+        spare = []
+
+    names = [s["name"] for s in others]
+    out = []
+    for s in others:
+        title = quote(s["name"] + (f" ({s['dev']})" if names.count(s["name"]) > 1 else ""))
+        cls = re.sub(r"[^a-z0-9_-]", "", s["id"])
+        head = f"menuentry '{title}' --class {cls or 'linux'} --class gnu-linux --class os $menuentry_id_option 'other-{s['uuid']}' {{"
+        if s["loader"]:
+            out.append(chain(head, s["loader"]))
+        elif s["boot"]:
+            uuid, folder, ks = s["boot"]
+            for i, (k, images) in enumerate(ks[:3]):
+                h = head if i == 0 else head.replace(f"'{title}'", f"'{title} ({quote(k[8:])})'").replace(f"-{s['uuid']}'", f"-{i}-{s['uuid']}'")
+                flags = f" rootflags=subvol={s['sub']}" if s["sub"] else ""
+                out.append("\n".join([h, "\tinsmod part_gpt", "\tinsmod part_msdos", "\tinsmod btrfs", "\tinsmod ext2", "\tinsmod xfs", "\tinsmod fat",
+                                      f"\tsearch --no-floppy --fs-uuid --set=root {uuid}",
+                                      f"\tlinux {folder}/{k} root=UUID={s['uuid']} rw{flags} quiet",
+                                      "\tinitrd " + " ".join(f"{folder}/{x}" for x in images), "}"]))
+        if s["loader"] or s["boot"]:
+            print(f"Found {title} on {s['dev']}", file=sys.stderr)
+    for l in spare:
+        title = quote(l["dir"][:1].upper() + l["dir"][1:])
+        print(f"Found the {title} boot loader", file=sys.stderr)
+        out.append(chain(f"menuentry '{title}' --class gnu-linux --class os $menuentry_id_option 'loader-{title}-{l['uuid']}' {{", l))
+    if out:
+        print("\n".join(out))
+
+
+def chain(head, l):
+    return "\n".join([head, "\tinsmod part_gpt", "\tinsmod fat", "\tinsmod chain",
+                      f"\tsearch --no-floppy --fs-uuid --set=root {l['uuid']}", f"\tchainloader '{l['path']}'", "}"])
+
+
+try:
+    if os.environ.get("GRUB_DISABLE_OS_PROBER", "false") != "true":
+        main()
+except Exception as e:                          # never break the boot menu
+    print(f"30_other-systems: {e}", file=sys.stderr)
