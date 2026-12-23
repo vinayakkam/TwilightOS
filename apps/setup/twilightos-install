@@ -321,7 +321,7 @@ EOF
         -e 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=3/' \
         -e 's/^GRUB_CMDLINE_LINUX_DEFAULT=.*/GRUB_CMDLINE_LINUX_DEFAULT="quiet loglevel=3 nowatchdog"/' \
         -e 's|^#\?GRUB_THEME=.*|GRUB_THEME="/boot/grub/themes/twilightos/theme.txt"|' \
-        -e 's/^GRUB_GFXMODE=.*/GRUB_GFXMODE=1920x1080,1600x900,1366x768,auto/' \
+        -e 's/^GRUB_GFXMODE=.*/GRUB_GFXMODE=1920x1080,1600x900,1366x768,1280x1024,1280x800,1280x720,1024x768,auto/' \
         "$TARGET/etc/default/grub"
     grep -q '^GRUB_THEME=' "$TARGET/etc/default/grub" || echo 'GRUB_THEME="/boot/grub/themes/twilightos/theme.txt"' >> "$TARGET/etc/default/grub"
     # "TwilightOS", not "TwilightOS Linux", in the boot menu
