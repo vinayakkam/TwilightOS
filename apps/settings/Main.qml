@@ -2620,6 +2620,14 @@ QQC2.ApplicationWindow {
             Setting { icon: "system-suspend"; title: "Ask for my password after sleep"
                 Toggle { on: !!si.lk.onResume; onToggled: (v) => si.set("onResume", [v]) } }
             Setting {
+                icon: "preferences-desktop-wallpaper"; title: "Sign-in screen background"; subtitle: "My desktop follows your background and accent colour"
+                Pick {
+                    options: [["desktop", "My desktop"], ["logo", "TwilightOS logo"]]
+                    current: si.d.signinLook || "desktop"
+                    onPicked: (v) => si.set("signinLook", [v])
+                }
+            }
+            Setting {
                 icon: "user-identity"; title: "Sign in automatically"; subtitle: "Skip the sign-in screen when the PC starts (anyone at the PC gets in)"
                 Toggle { on: !!si.d.autologin && si.d.autologin === (si.d.me || {}).user
                          onToggled: (v) => si.set("autologin", [v ? (si.d.me || {}).user : "off"]) }

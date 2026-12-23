@@ -1049,7 +1049,7 @@ def get_accounts(_):
                 autologin = cp.get("Autologin", "User")
         except Exception:
             pass
-    return {"me": me, "others": others, "autologin": autologin,
+    return {"me": me, "others": others, "autologin": autologin, "signinLook": rc("twilightosrc", "SignIn", "Background", "desktop"),
             "lock": {"autolock": b(rc("kscreenlockerrc", "Daemon", "Autolock", "true")),
                      "timeout": int(rc("kscreenlockerrc", "Daemon", "Timeout", "5") or 5),
                      "onResume": b(rc("kscreenlockerrc", "Daemon", "LockOnResume", "true")),
@@ -1114,6 +1114,12 @@ def set_accounts(key, args):
             return fail("bad user")
         code, _, err = _busctl_sys("call", ACC, path, ACC + ".User", "SetAccountType", "i", "1" if on else "0", json_out=False)
         return ok() if code == 0 else fail(err.strip() or "Cancelled")
+    if key == "signinLook":
+        if args[0] not in ("desktop", "logo"):
+            return fail("unknown")
+        wc("twilightosrc", "SignIn", "Background", args[0])
+        code, _, err = run("twilightos-settings-helper", "signin-sync", timeout=20)
+        return ok() if code == 0 else fail(err.strip() or "Could not update the sign-in screen")
     if key == "autologin":
         code, _, err = run("pkexec", ROOT_HELPER, "autologin", args[0], timeout=120)
         return ok() if code == 0 else fail(err.strip() or "Cancelled")
