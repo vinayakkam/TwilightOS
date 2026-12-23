@@ -8,6 +8,9 @@ SERVER="${SERVER:-https://github.com/vinayakkam/TwilightOS/releases/latest/downl
 [[ -d /usr/share/twilightos ]] || { echo "This doesn't look like a TwilightOS system." >&2; exit 1; }
 [[ ! -d /run/archiso ]] || { echo "Install TwilightOS first: this is the live session." >&2; exit 1; }
 
+# a source that does not answer would make every later update fail
+curl -fsL -o /dev/null "$SERVER/twilightos.db" || { echo "Can't reach the TwilightOS updates right now. Nothing was changed; try again later." >&2; exit 1; }
+
 if ! grep -q '^\[twilightos\]' /etc/pacman.conf; then
     cp /etc/pacman.conf /etc/pacman.conf.before-twilightos
     printf '\n# TwilightOS desktop updates\n[twilightos]\nSigLevel = Optional TrustAll\nServer = %s\n' "$SERVER" >> /etc/pacman.conf

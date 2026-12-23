@@ -402,7 +402,7 @@ build (kept as a workflow artifact for a week).
 - Secure Boot is not supported yet (unsigned boot loader).
 - Installing next to another system needs a UEFI PC and a GPT disk. It can shrink NTFS and ext4 partitions;
   for anything else, make some empty space first with KDE Partition Manager (included).
-- On BIOS machines the live ISO shows the plain boot menu (the themed one is UEFI);
+- On BIOS machines the live ISO shows a simpler boot menu;
   installed systems get the themed menu on both.
 - The TwilightOS update package isn't signed yet; it is downloaded over HTTPS from this repository's
   releases. System packages come from Arch Linux and are signed as usual.
