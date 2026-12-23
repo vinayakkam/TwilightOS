@@ -12,6 +12,7 @@ TwilightOS @VERSION@: Arch Linux with a reworked KDE Plasma 6 desktop that feels
 - Theme and accent changes show at once in every TwilightOS app
 - **Setup**, a step-by-step installer: btrfs with snapshots, themed GRUB boot menu, firewall on
 - **Settings › Update** checks for and installs system and app updates, with a snapshot from before each one
+- A new boot menu with a large TwilightOS logo, and a sign-in screen that shows your own desktop background and accent
 - A daily notification when updates are ready, and a TwilightOS splash between sign-in and desktop
 - Clipboard history (Win+V), notifications (Win+N), and "Find a setting" jumps straight to the right page as you type
 - Display changes undo themselves after 15 seconds unless you keep them

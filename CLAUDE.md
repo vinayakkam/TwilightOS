@@ -81,7 +81,7 @@ macOS conveniences. Renamed from "NovaOS" on 2026-11-21 (that name was taken).
   GRUB (EFI + removable fallback, or i386-pc) with the TwilightOS theme, Snapper.
   Progress: `/run/twilightos-install/progress` ("percent|message"), log next to it.
 - GRUB theme: `theme/grub/theme.txt` + `scripts/make-grub-theme.sh` (background from
-  Denali, 9-slice menu pixmaps, Inter pf2 fonts). Used by the ISO (UEFI bootmode
+  the logo screen, 9-slice menu pixmaps, Inter pf2 fonts). Used by the ISO (UEFI bootmode
   `uefi.grub`, `iso/grub/grub.cfg`) and copied to `/usr/share/grub/themes/twilightos`
   for installed systems. BIOS ISO boot is still syslinux.
 - Light mode: `theme/colors/TwilightLight.colors`; every widget/app uses
@@ -173,6 +173,16 @@ Start menu and themes (2026-12-23):
   file and colour dialogs. Qt always opens them in the tree view, hence the icon sizes in kdeglobals.
 - KDE's wallpaper plugin cuts a path at `#`: `set_wallpaper` passes a plainly named link instead.
 - Two icon sets from `theme/icons/generate.mjs`: TwilightOS-Colour (default) and TwilightOS (accent).
+
+Boot menu and sign-in screen (2026-12-23):
+- Both are a left column over a picture. GRUB uses `theme/branding/logo-screen.svg` (neutral greys,
+  owner's call: no orange). The selected pill is three pieces exactly `item_height` tall; a ring
+  needs `center_bitmap` or it isn't drawn. Icons go by menu class; Setup patches /etc/grub.d.
+- Sign-in: clock first, any key or click opens the password box (no hint text, owner's call).
+- Each person's background, accent and clock reach it through `twilightos-settings-helper
+  signin-sync` -> `/var/lib/twilightos/signin/<user>.{look,picture}` (sticky, tmpfiles.d), run by
+  `twilightos-signin-look.path`/`.service`. The path unit ignores every change while any of its
+  files is missing, so signin-sync creates `twilightosrc`.
 
 Open:
 - Owner said "rewrite cmd": unclear; ask what they mean.

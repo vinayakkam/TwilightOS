@@ -91,8 +91,10 @@ Then boot from it. **Turn Secure Boot off** first: the boot loader isn't signed 
 
 ### Boot menu
 
-The ISO and installed systems share one GRUB theme: the Denali photo under a navy veil,
-a glass menu, an amber selection and a countdown.
+The ISO and installed systems share one GRUB theme: a large TwilightOS logo in neutral
+greys, an icon for every entry and a ring that counts down. The sign-in screen shows each
+person's own desktop background and accent colour (or the logo, in Settings > Accounts >
+Sign-in options); any key or click brings in the password box.
 
 ![Boot menu](docs/screenshots/grub.jpg)
 
