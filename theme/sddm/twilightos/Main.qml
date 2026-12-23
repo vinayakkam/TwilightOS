@@ -39,6 +39,10 @@ Rectangle {
     readonly property color accent: /^#[0-9a-f]{6}$/.test(look.accent || "") ? look.accent : (config.accent || "#f2683a")
     readonly property color text: "#f6f3ec"
     readonly property color subtext: "#c9cde0"
+    // the Neutral Light picture is too pale for light text: what sits right on it is dark then
+    readonly property bool pale: look.look === "picture" && look.tone === "pale"
+    readonly property color ink: pale ? "#1c2130" : text
+    readonly property color subink: pale ? "#4a5163" : subtext
     // dark or white, whichever reads better on the accent colour
     readonly property color accentInk: 0.299 * accent.r + 0.587 * accent.g + 0.114 * accent.b > 0.62 ? "#14192b" : "#ffffff"
     readonly property int edge: Math.round(Math.max(40, width * 0.065))
@@ -155,7 +159,7 @@ Rectangle {
     component Veil: Rectangle {
         property real strength
         anchors.fill: parent
-        visible: opacity > 0 && root.look.look !== "logo"      // dark there already
+        visible: opacity > 0 && root.look.look !== "logo" && !root.pale      // dark there already
         gradient: Gradient {
             orientation: Gradient.Horizontal
             GradientStop { position: 0.00; color: Qt.rgba(0.04, 0.06, 0.13, strength) }
@@ -197,18 +201,18 @@ Rectangle {
                 id: clockTime
                 x: -4
                 style: Text.Raised
-                styleColor: Qt.rgba(0, 0, 0, 0.25)
-                color: root.text
+                styleColor: root.pale ? "transparent" : Qt.rgba(0, 0, 0, 0.25)
+                color: root.ink
                 font.family: "Inter"
                 font.pixelSize: Math.round(root.height * 0.115)
                 font.weight: Font.DemiBold
             }
             Text {
                 id: clockDate
-                color: root.text
+                color: root.ink
                 font.weight: Font.Medium
                 style: Text.Raised
-                styleColor: Qt.rgba(0, 0, 0, 0.25)
+                styleColor: root.pale ? "transparent" : Qt.rgba(0, 0, 0, 0.25)
                 font.family: "Inter"
                 font.pixelSize: Math.round(root.height * 0.022)
             }
@@ -253,7 +257,7 @@ Rectangle {
                 Layout.topMargin: 18
                 Layout.fillWidth: true
                 text: root.currentUser ? root.currentUser.display : ""
-                color: root.text
+                color: root.ink
                 elide: Text.ElideRight
                 font.family: "Inter"
                 font.pixelSize: 30
@@ -348,7 +352,7 @@ Rectangle {
                 Layout.fillWidth: true
                 Layout.leftMargin: 20
                 Layout.preferredHeight: 20
-                color: root.problem !== "" ? "#ffb3a1" : root.subtext
+                color: root.problem !== "" ? (root.pale ? "#b3261e" : "#ffb3a1") : root.subink
                 font.family: "Inter"
                 font.pixelSize: 14
                 text: [root.problem, root.capsOn ? "Caps Lock is on" : ""].filter(t => t !== "").join("  •  ")
@@ -369,7 +373,7 @@ Rectangle {
                         visible: index !== root.userIndex
                         activeFocusOnTab: true
                         width: Math.min(personName.implicitWidth, 150) + 64; height: 44; radius: 22
-                        color: Qt.rgba(1, 1, 1, personArea.containsMouse || activeFocus ? 0.22 : 0.12)
+                        color: Qt.alpha(root.pale ? "#1c2130" : "#ffffff", personArea.containsMouse || activeFocus ? 0.22 : 0.12)
                         Keys.onReturnPressed: root.pick(index)
                         Keys.onSpacePressed: root.pick(index)
                         Face { x: 6; y: 6; width: 32; height: 32; source: root.picture(person.user) }
@@ -380,7 +384,7 @@ Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             elide: Text.ElideRight
                             text: person.user ? person.user.display : ""
-                            color: root.text
+                            color: root.ink
                             font.family: "Inter"
                             font.pixelSize: 14
                         }
@@ -397,8 +401,8 @@ Rectangle {
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 42
             spacing: 11
-            Image { width: 24; height: 24; sourceSize: Qt.size(48, 48); source: Qt.resolvedUrl("icons/mark.svg") }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: "TwilightOS"; color: root.text; font.family: "Inter"; font.pixelSize: 17; font.weight: Font.DemiBold }
+            Image { width: 24; height: 24; sourceSize: Qt.size(48, 48); source: Qt.resolvedUrl(root.pale ? "icons/mark-dark.svg" : "icons/mark.svg") }
+            Text { anchors.verticalCenter: parent.verticalCenter; text: "TwilightOS"; color: root.ink; font.family: "Inter"; font.pixelSize: 17; font.weight: Font.DemiBold }
         }
 
         // ---------- Next to it: which desktop to start, only when there is a choice ----------
@@ -418,8 +422,8 @@ Rectangle {
                     required property string name
                     readonly property bool on: index === root.sessionIndex
                     width: deskName.implicitWidth + 32; height: 38; radius: 19
-                    color: Qt.rgba(1, 1, 1, on ? 0.2 : deskArea.containsMouse ? 0.12 : 0.05)
-                    Text { id: deskName; anchors.centerIn: parent; text: desk.name; color: desk.on ? root.text : root.subtext; font.family: "Inter"; font.pixelSize: 13 }
+                    color: Qt.alpha(root.pale ? "#1c2130" : "#ffffff", on ? 0.2 : deskArea.containsMouse ? 0.12 : 0.05)
+                    Text { id: deskName; anchors.centerIn: parent; text: desk.name; color: desk.on ? root.ink : root.subink; font.family: "Inter"; font.pixelSize: 13 }
                     MouseArea { id: deskArea; anchors.fill: parent; hoverEnabled: true; onClicked: { root.sessionIndex = desk.index; password.forceActiveFocus(); } }
                 }
             }

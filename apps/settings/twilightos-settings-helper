@@ -181,7 +181,9 @@ signin-sync)
     if [ $look = picture ] && ! { [ -f "$d/$u.picture" ] && grep -qx "key=$key" "$d/$u.look" 2>/dev/null; }; then
         t=$(mktemp "$d/.$u.XXXXXX") && cat "$src" > "$t" && chmod 644 "$t" && mv -f "$t" "$d/$u.picture" || { rm -f "$t"; exit 1; }
     fi
-    t=$(mktemp "$d/.$u.XXXXXX") && printf 'look=%s\naccent=%s\nclock=%s\nkey=%s\n' "$look" "$accent" "$clock" "$key" > "$t" &&
+    # the one background of ours that needs dark text on it
+    tone=dark; [ $look = picture ] && case "$(realpath -- "$src")" in /usr/share/twilightos/scenes/logo-light.png) tone=pale ;; esac
+    t=$(mktemp "$d/.$u.XXXXXX") && printf 'look=%s\naccent=%s\nclock=%s\ntone=%s\nkey=%s\n' "$look" "$accent" "$clock" "$tone" "$key" > "$t" &&
         chmod 644 "$t" && mv -f "$t" "$d/$u.look"
     [ $look = logo ] && rm -f "$d/$u.picture"
     exit 0
