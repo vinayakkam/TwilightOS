@@ -205,6 +205,7 @@ install -Dm755 "$REPO/apps/setup/twilightos-install" "$AIR/usr/local/bin/twiligh
 install -Dm755 "$REPO/apps/setup/twilightos-disks" "$AIR/usr/local/bin/twilightos-disks"
 install -Dm644 "$REPO/apps/setup/org.twilightos.setup.desktop" "$AIR/usr/share/applications/org.twilightos.setup.desktop"
 install -Dm644 "$REPO/theme/terminal/fastfetch.jsonc" "$AIR/usr/share/twilightos/terminal/fastfetch.jsonc"
+sed -i "s/@VERSION@/$VERSION/" "$AIR/usr/share/twilightos/terminal/fastfetch.jsonc"
 install -Dm644 "$REPO/theme/terminal/twilightos-logo.txt" "$AIR/usr/share/twilightos/terminal/twilightos-logo.txt"
 install -Dm755 "$REPO/theme/terminal/twilightos-shell" "$AIR/usr/local/bin/twilightos-shell"
 install -Dm644 "$REPO/theme/terminal/TwilightOS.profile" "$AIR/usr/share/konsole/TwilightOS.profile"

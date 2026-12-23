@@ -22,7 +22,7 @@
     "modules": [
         "title",
         { "type": "custom", "format": "\u001b[38;2;114;120;146m──────────────────────────────" },
-        { "type": "os", "key": "OS", "format": "TwilightOS 0.1 · Arch Linux base" },
+        { "type": "os", "key": "OS", "format": "TwilightOS @VERSION@ · Arch Linux base" },
         { "type": "kernel", "key": "Kernel" },
         { "type": "uptime", "key": "Uptime" },
         { "type": "packages", "key": "Packages" },
