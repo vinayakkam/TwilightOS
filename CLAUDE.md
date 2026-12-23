@@ -199,6 +199,15 @@ Updates and Neutral themes (2026-12-23):
 - Lock screen: PAM may not have asked yet when Enter comes, so the answer waits (`ui.respond`).
   `loginctl lock-session` over ssh locks the ssh session: use `lock-sessions` as root.
 
+Testing and the web page (2026-12-23):
+- `docs/index.html` is the web page (for GitHub Pages, /docs on main); `docs/screenshots` serve it and the README.
+- `scripts/test-vm.ps1 -VmName X` makes a second VM; keep the old one for update tests. Setup turns the
+  firewall on, so ssh into a fresh install needs `sudo ufw allow 22/tcp` first.
+- Not UEFI: the ISO uses syslinux (`iso/syslinux`, picture from `theme/branding/bios-splash.svg`).
+- Don't edit `scripts/build-iso.sh` while it runs (bash reads it as it goes: the last steps break), and
+  don't run a VM next to a build: 16 GB isn't enough and the VM freezes.
+- `[twilightos]` answers only once a release with `twilightos.db` is out; before that, checking for updates fails.
+
 Open:
 - Owner said "rewrite cmd": unclear; ask what they mean.
 - Old Rust install on C: (C:/Users/User/.cargo and .rustup, ~3.3 GB): owner hasn't
