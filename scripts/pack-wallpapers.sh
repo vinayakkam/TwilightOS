@@ -1,5 +1,5 @@
 #!/bin/bash
-# pack-wallpapers.sh <root>: lists five of the theme backgrounds by name in KDE's wallpaper picker.
+# pack-wallpapers.sh <root>: lists some of the theme backgrounds by name in KDE's wallpaper picker.
 # They are links to /usr/share/twilightos/scenes, so they take no extra space.
 set -euo pipefail
 root=${1%/}
@@ -7,7 +7,7 @@ pack() {    # id, name, picture
     local d="$root/usr/share/wallpapers/$1"
     rm -rf "$d"
     mkdir -p "$d/contents/images"
-    ln -s "/usr/share/twilightos/scenes/$3.jpg" "$d/contents/images/2560x1440.jpg"
+    ln -s "/usr/share/twilightos/scenes/$3" "$d/contents/images/2560x1440.${3##*.}"
     cat > "$d/metadata.json" <<JSON
 {
     "KPackageStructure": "Wallpaper/Images",
@@ -20,8 +20,10 @@ pack() {    # id, name, picture
 }
 JSON
 }
-pack TwilightMountains "Clear Mountains" mountains-day
-pack TwilightDunes     "Desert Dawn"     dunes-dawn
-pack TwilightOcean     "Evening Tide"    ocean-sunset
-pack TwilightForest    "Pine Dawn"       forest-dawn
-pack TwilightCity      "City Night"      city-night
+pack TwilightMountains "Clear Mountains" mountains-day.jpg
+pack TwilightDunes     "Desert Dawn"     dunes-dawn.jpg
+pack TwilightOcean     "Evening Tide"    ocean-sunset.jpg
+pack TwilightForest    "Pine Dawn"       forest-dawn.jpg
+pack TwilightCity      "City Night"      city-night.jpg
+pack TwilightLogoLight "Neutral Light"   logo-light.png
+pack TwilightLogoDark  "Neutral Dark"    logo-dark.png
