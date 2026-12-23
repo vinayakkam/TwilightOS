@@ -74,10 +74,14 @@ jobs:
           iso="${{ steps.iso.outputs.path }}"
           version="${TAG#v}"
           sed -e "s/@ISO@/$(basename "$iso")/g" -e "s/@VERSION@/$version/g" .github/release-notes.md > out/notes.md
+          # installed systems update from these: without them every pacman -Syu would fail
+          for f in out/repo/twilightos.db out/repo/twilightos.files out/repo/twilightos-desktop-*.pkg.tar.zst; do
+            [ -s "$f" ] || { echo "::error::missing $f"; exit 1; }
+          done
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$iso" "$iso.sha256" --clobber
+            gh release upload "$TAG" "$iso" "$iso.sha256" out/repo/* --clobber
           else
-            gh release create "$TAG" --target "$GITHUB_SHA" --title "TwilightOS $version" --notes-file out/notes.md "$iso" "$iso.sha256"
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "TwilightOS $version" --notes-file out/notes.md "$iso" "$iso.sha256" out/repo/*
           fi
 
       - name: Keep the ISO as a workflow artifact (builds without a tag)
