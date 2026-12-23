@@ -301,6 +301,14 @@ EOF
     # package signing keys, so updates work on the installed system
     arch-chroot "$TARGET" pacman-key --init >/dev/null 2>&1 || true
     arch-chroot "$TARGET" pacman-key --populate archlinux >/dev/null 2>&1 || true
+    # new TwilightOS versions: every release carries this small repository
+    grep -q '^\[twilightos\]' "$TARGET/etc/pacman.conf" || cat >> "$TARGET/etc/pacman.conf" <<'EOF'
+
+# TwilightOS desktop updates
+[twilightos]
+SigLevel = Optional TrustAll
+Server = https://github.com/vinayakkam/TwilightOS/releases/latest/download
+EOF
 
     progress 82 "Preparing the boot image"
     arch-chroot "$TARGET" mkinitcpio -P >/dev/null 2>&1 || arch-chroot "$TARGET" mkinitcpio -p linux
