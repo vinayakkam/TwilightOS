@@ -65,7 +65,14 @@ PlasmoidItem {
         return m < 330 ? "night" : m < 510 ? "dawn" : m < 990 ? "day" : m < 1170 ? "sunset" : "night";
     }
     function sceneUrl(scene, time) { return "file:///usr/share/twilightos/scenes/" + scene + "-" + time + ".jpg"; }
-    readonly property string backgroundUrl: showsPicture
+    // The logo pictures have a header of their own, with the whole logo above the search bar
+    readonly property string logoHeader: {
+        const m = showsPicture ? /^\/usr\/share\/twilightos\/scenes\/logo-(light|dark)\.png$/.exec(Plasmoid.configuration.image) : null;
+        return m ? m[1] : "";
+    }
+    // clock and greeting: dark only on the light logo
+    readonly property color headerInk: logoHeader === "light" ? "#1c2130" : "#ffffff"
+    readonly property string backgroundUrl: logoHeader ? "file:///usr/share/twilightos/scenes/logo-menu-" + logoHeader + ".png" : showsPicture
         ? "file://" + encodeURI(Plasmoid.configuration.image).replace(/#/g, "%23").replace(/\?/g, "%3F")
         : Plasmoid.configuration.scene === "picture" ? denali
         : sceneUrl(Plasmoid.configuration.scene, Plasmoid.configuration.skyTime === "auto" ? partOfDay : Plasmoid.configuration.skyTime)
@@ -424,6 +431,7 @@ PlasmoidItem {
             }
             // keeps the clock and the greeting readable on bright pictures
             Rectangle {
+                visible: !root.logoHeader
                 anchors.fill: parent
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
@@ -449,28 +457,28 @@ PlasmoidItem {
                 }
             }
         }
-        // the clock stays light: the sky behind it is never pale up here
+        // light text, except on the light logo
         Column {
             x: 26; y: 18
             spacing: 0
             Text {
                 text: Qt.formatTime(root.now, root.use24 ? "HH:mm" : "h:mm AP")
-                color: "#ffffff"
+                color: root.headerInk
                 font.family: "Inter"
                 font.pixelSize: 54
                 font.weight: Font.Light
                 font.features: { "tnum": 1 }
                 style: Text.Raised
-                styleColor: Qt.rgba(0, 0, 0, 0.18)
+                styleColor: root.logoHeader === "light" ? "transparent" : Qt.rgba(0, 0, 0, 0.18)
             }
             Text {
                 text: Qt.formatDate(root.now, "dddd, d MMMM")
-                color: Qt.rgba(1, 1, 1, 0.92)
+                color: Qt.alpha(root.headerInk, 0.92)
                 font.family: "Inter"
                 font.pixelSize: 14
                 font.weight: Font.Medium
                 style: Text.Raised
-                styleColor: Qt.rgba(0, 0, 0, 0.18)
+                styleColor: root.logoHeader === "light" ? "transparent" : Qt.rgba(0, 0, 0, 0.18)
             }
         }
         Text {
@@ -480,12 +488,12 @@ PlasmoidItem {
             readonly property string name: (kuser.fullName || kuser.loginName).split(" ")[0]
             text: h < 5 ? i18n("Good night, %1", name) : h < 12 ? i18n("Good morning, %1", name)
                 : h < 17 ? i18n("Good afternoon, %1", name) : i18n("Good evening, %1", name)
-            color: Qt.rgba(1, 1, 1, 0.92)
+            color: Qt.alpha(root.headerInk, 0.92)
             font.family: "Inter"
             font.pixelSize: 14
             font.weight: Font.Medium
             style: Text.Raised
-            styleColor: Qt.rgba(0, 0, 0, 0.18)
+            styleColor: root.logoHeader === "light" ? "transparent" : Qt.rgba(0, 0, 0, 0.18)
         }
 
         // search rests on the horizon
