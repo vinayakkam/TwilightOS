@@ -45,6 +45,15 @@ Rectangle {
     property string problem: ""
     property bool open: false
 
+    // Caps Lock, worked out from what is typed: SDDM's keyboard.capsLock is always off on Wayland
+    property bool capsOn: false
+    function noteCaps(e) {
+        if (e.key === Qt.Key_CapsLock) { capsOn = !capsOn; return; }
+        const t = e.text;
+        if (t.length === 1 && t.toLowerCase() !== t.toUpperCase())
+            capsOn = (t === t.toUpperCase()) !== !!(e.modifiers & Qt.ShiftModifier);
+    }
+
     function show(first) {
         open = true;
         password.forceActiveFocus();
@@ -164,6 +173,7 @@ Rectangle {
         id: keys
         focus: true
         Keys.onPressed: (e) => {
+            root.noteCaps(e);
             // a letter is already the start of the password; Space and Enter only open
             root.show(e.text.length === 1 && e.text > " " && e.text !== "\u007f" ? e.text : "");
             e.accepted = true;
@@ -275,6 +285,7 @@ Rectangle {
                 }
                 onTextEdited: root.problem = ""
                 onTextChanged: { idle.restart(); if (!text.length) reveal = false; }
+                Keys.onPressed: (e) => { root.noteCaps(e); e.accepted = false; }
                 Keys.onReturnPressed: root.login()
                 Keys.onEnterPressed: root.login()
                 Keys.onEscapePressed: if (text !== "") text = ""; else root.hide()
@@ -340,7 +351,7 @@ Rectangle {
                 color: root.problem !== "" ? "#ffb3a1" : root.subtext
                 font.family: "Inter"
                 font.pixelSize: 14
-                text: root.problem !== "" ? root.problem : keyboard.capsLock ? "Caps Lock is on" : ""
+                text: [root.problem, root.capsOn ? "Caps Lock is on" : ""].filter(t => t !== "").join("  •  ")
             }
 
             // ---------- Other people on this PC ----------
