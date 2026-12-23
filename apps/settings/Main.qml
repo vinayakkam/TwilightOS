@@ -313,7 +313,7 @@ QQC2.ApplicationWindow {
     Component.onCompleted: {
         refresh("all");
         const link = Qt.application.arguments.find(x => /^[a-z]+\/[a-z]+$/.test(x));
-        if (link) go(link.split("/")[1]);
+        if (link && subTitles[link.split("/")[1]]) go(link.split("/")[1]);
     }
     Timer { interval: 8000; running: app.active; repeat: true; onTriggered: { refresh("net"); refresh("bt"); } }
     // ---------------- Navigation model ----------------
