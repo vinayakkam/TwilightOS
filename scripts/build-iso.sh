@@ -26,6 +26,9 @@ TWILIGHT_REF="${TWILIGHT_REF:-32bf10521f80c6b022171fc1bc5102b730c70b15}"        
 PROFILE="$WORK_ROOT/profile"
 AIR="$PROFILE/airootfs"
 SRC="$WORK_ROOT/src"
+# the same date as the ISO's name; CI's run number makes a second release on one day the newer one
+VERSION="$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y.%m.%d)"
+RELEASE="${GITHUB_RUN_NUMBER:-1}"
 
 log() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 die() { printf '\033[1;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
@@ -99,12 +102,6 @@ for pb in "$REPO"/packages/*/PKGBUILD; do
     (cd "$w" && runuser -u nobody -- env HOME="$MK/home" SRCDEST="$MK/src" PKGDEST="$LOCALREPO" \
         makepkg --force --nodeps --noconfirm --noprogressbar >/dev/null) || die "makepkg failed for $id"
 done
-rm -f "$LOCALREPO"/twilightos.db* "$LOCALREPO"/twilightos.files*
-if compgen -G "$LOCALREPO/*.pkg.tar.zst" >/dev/null; then
-    repo-add -q "$LOCALREPO/twilightos.db.tar.gz" "$LOCALREPO"/*.pkg.tar.zst
-    # Only the build's pacman.conf sees this repo; the live system keeps the stock one.
-    printf '\n[twilightos]\nSigLevel = Optional TrustAll\nServer = file://%s\n' "$LOCALREPO" >> "$PROFILE/pacman.conf"
-fi
 
 log "Fetching pinned upstream sources"
 fetch() {  # fetch <name> <url> <commit>
@@ -136,12 +133,18 @@ rsync -a --no-owner --no-group "$REPO/theme/xdg/" "$AIR/etc/xdg/"
 rsync -a --no-owner --no-group "$REPO/theme/skel/" "$AIR/etc/skel/"
 install -m644 "$REPO/theme/colors/Twilight.colors" "$AIR/usr/share/color-schemes/Twilight.colors"
 install -m644 "$REPO/theme/colors/TwilightLight.colors" "$AIR/usr/share/color-schemes/TwilightLight.colors"
+install -m644 "$REPO"/theme/colors/Neutral*.colors "$AIR/usr/share/color-schemes/"
 # kdeglobals = full Twilight colour scheme + our overrides (KConfig merges repeated groups,
 # later keys win). Apps read colours from kdeglobals, not from the scheme name.
 cat "$REPO/theme/colors/Twilight.colors" "$REPO/theme/xdg/kdeglobals" > "$AIR/etc/xdg/kdeglobals"
 
 # theme backgrounds (painted by theme/wallpapers/render.py), and the best of them in KDE's own list
 install -Dm644 -t "$AIR/usr/share/twilightos/scenes" "$REPO"/theme/wallpapers/scenes/*.jpg
+rsvg-convert -w 2560 -h 1440 "$REPO/theme/branding/logo-screen.svg" -o "$AIR/usr/share/twilightos/scenes/logo-dark.png"
+rsvg-convert -w 2560 -h 1440 "$REPO/theme/branding/logo-screen-light.svg" -o "$AIR/usr/share/twilightos/scenes/logo-light.png"
+for v in dark light; do
+    rsvg-convert "$REPO/theme/branding/logo-menu-$v.svg" -o "$AIR/usr/share/twilightos/scenes/logo-menu-$v.png"
+done
 bash "$REPO/scripts/pack-wallpapers.sh" "$AIR"
 
 # Konsole colours/profile and the Denali wallpaper come from twilight-desktop
@@ -188,7 +191,7 @@ install -Dm755 "$REPO/apps/settings/twilightos-wifi" "$AIR/usr/local/bin/twiligh
 install -Dm755 "$REPO/apps/settings/twilightos-update-check" "$AIR/usr/local/bin/twilightos-update-check"
 install -Dm644 "$REPO/apps/settings/org.twilightos.settings.policy" "$AIR/usr/share/polkit-1/actions/org.twilightos.settings.policy"
 install -Dm644 "$REPO/apps/settings/org.twilightos.settings.desktop" "$AIR/usr/share/applications/org.twilightos.settings.desktop"
-echo "0.1" > "$AIR/usr/share/twilightos/version"
+echo "$VERSION" > "$AIR/usr/share/twilightos/version"
 
 log "Installing TwilightOS Task Manager and terminal greeting"
 install -Dm644 "$REPO/apps/taskmanager/Main.qml" "$AIR/usr/share/twilightos/taskmanager/Main.qml"
@@ -230,6 +233,16 @@ install -m644 "$REPO/theme/branding/twilightos-logo.svg" "$AIR/usr/share/calamar
 chown -R root:root "$AIR/usr/share" "$AIR/etc/xdg" "$AIR/etc/skel"
 chmod -R u+rwX,go+rX,go-w "$AIR/usr/share" "$AIR/etc/xdg" "$AIR/etc/skel"
 
+log "Packing the TwilightOS desktop as a package (updates for installed systems)"
+rm -rf "$WORK_ROOT/desktop-repo"
+bash "$REPO/scripts/pack-desktop.sh" "$AIR" "$WORK_ROOT/desktop-repo" "$VERSION" "$RELEASE"
+rm -f "$LOCALREPO"/twilightos.db* "$LOCALREPO"/twilightos.files* "$LOCALREPO"/twilightos-desktop-*
+cp "$WORK_ROOT"/desktop-repo/twilightos-desktop-*.pkg.tar.zst "$LOCALREPO/"
+rm -f /var/cache/pacman/pkg/twilightos-desktop-*       # an earlier build of the same version
+repo-add -q "$LOCALREPO/twilightos.db.tar.gz" "$LOCALREPO"/*.pkg.tar.zst
+# Only the build's pacman.conf points here; Setup gives installed systems the online one.
+printf '\n[twilightos]\nSigLevel = Optional TrustAll\nServer = file://%s\n' "$LOCALREPO" >> "$PROFILE/pacman.conf"
+
 log "Running mkarchiso (this takes a while)"
 # build into WSL first: a VM that still has the old ISO open on D: would make the
 # final write fail without a clear error
@@ -242,6 +255,8 @@ built="$(ls -t "$WORK_ROOT"/isoout/twilightos-*.iso | head -n1)"
 mkdir -p "$OUT_DIR"
 rm -f "$OUT_DIR/$(basename "$built")" || die "cannot replace $OUT_DIR/$(basename "$built") (is a VM using it?)"
 cp "$built" "$OUT_DIR/" && rm -rf "$WORK_ROOT/isoout"
+rm -rf "$OUT_DIR/repo"
+cp -r "$WORK_ROOT/desktop-repo" "$OUT_DIR/repo"      # goes on the release next to the ISO
 log "Done"
 iso="$OUT_DIR/$(basename "$built")"
 ls -lh "$iso"

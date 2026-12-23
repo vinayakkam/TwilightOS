@@ -5,6 +5,7 @@ Operation = Upgrade
 Operation = Remove
 Type = Package
 Target = plasma-desktop
+Target = twilightos-desktop
 
 [Action]
 Description = Updating TwilightOS logout and lock screens...

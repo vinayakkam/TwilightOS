@@ -178,3 +178,6 @@ ufw
 networkmanager-openvpn
 # video and music player
 haruna
+
+# TwilightOS itself (packed by scripts/pack-desktop.sh during the build)
+twilightos-desktop
