@@ -1,0 +1,15 @@
+<!-- Background of the ISO's boot menu on PCs without UEFI (syslinux, 640x480): the logo above the menu -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480">
+  <defs>
+    <radialGradient id="b" cx=".5" cy=".18" r=".75"><stop offset="0" stop-color="#2a2f3b"/><stop offset="1" stop-color="#10131a"/></radialGradient>
+    <linearGradient id="m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fafbfe"/><stop offset="1" stop-color="#8f9bb0"/></linearGradient>
+  </defs>
+  <rect width="640" height="480" fill="url(#b)"/>
+  <g fill="none" stroke="#fff" stroke-opacity=".05">
+    <rect x="210" y="-25" width="220" height="220" rx="62"/><rect x="165" y="-70" width="310" height="310" rx="86"/><rect x="110" y="-125" width="420" height="420" rx="115"/>
+  </g>
+  <g fill="url(#m)">
+    <rect x="272" y="37" width="44" height="44" rx="14"/><circle cx="346" cy="59" r="18"/>
+    <rect x="272" y="89" width="44" height="44" rx="14"/><rect x="324" y="89" width="44" height="44" rx="14"/>
+  </g>
+</svg>
