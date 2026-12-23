@@ -210,6 +210,13 @@ Testing and the web page (2026-12-23):
   don't run a VM next to a build: 16 GB isn't enough and the VM freezes.
 - `[twilightos]` answers only once a release with `twilightos.db` is out; before that, checking for updates fails.
 
+Other systems in the boot menu (2026-12-23):
+- os-prober misses systems in a btrfs subvolume (CachyOS; TwilightOS itself from other distros).
+  `theme/grub/30_other-systems` finds those and starts them through their own boot loader, or the
+  kernel directly without one. Setup and the package's post_upgrade put it in /etc/grub.d.
+- It works on other distros too: `scripts/find-other-systems.sh` (one command, needs main pushed).
+- Test disk: `out/vmtools/cachydisk.sh` makes /dev/sdb a bootable CachyOS-like system.
+
 Open:
 - Owner said "rewrite cmd": unclear; ask what they mean.
 - Old Rust install on C: (C:/Users/User/.cargo and .rustup, ~3.3 GB): owner hasn't
