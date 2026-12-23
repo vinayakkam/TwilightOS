@@ -507,8 +507,8 @@ PlasmoidItem {
 
             Tile {
                 iconName: root.st.wifi === "enabled" ? "network-wireless" : "network-wireless-disconnected"
-                label: i18n("Wi-Fi")
-                sub: root.st.type === "wifi" ? root.st.conn : (root.st.type === "ethernet" ? i18n("Ethernet: %1", root.st.conn) : (root.st.wifi === "enabled" ? i18n("Not connected") : i18n("Off")))
+                label: root.st.type === "ethernet" ? i18n("Network") : i18n("Wi-Fi")
+                sub: root.st.type === "wifi" ? root.st.conn : (root.st.type === "ethernet" ? i18n("Ethernet connected") : (root.st.wifi === "enabled" ? i18n("Not connected") : i18n("Off")))
                 on: root.st.wifi === "enabled"
                 moreCmd: "page:wifi"
                 onToggled: (value) => { root.set("wifi", value ? "enabled" : "disabled"); root.act("wifi-set " + (value ? "on" : "off")); }
@@ -546,9 +546,9 @@ PlasmoidItem {
             Tile {
                 iconName: "contrast"
                 label: i18n("Dark mode")
-                on: root.st.scheme !== "TwilightLight" && root.st.scheme !== "BreezeLight"
+                on: !/Light$/.test(root.st.scheme || "")
                 moreCmd: "twilightos-settings personalisation"
-                onToggled: (value) => { root.set("scheme", value ? "Twilight" : "TwilightLight"); root.act("dark-set " + (value ? "on" : "off")); }
+                onToggled: (value) => { root.set("scheme", /^Neutral/.test(root.st.scheme || "") ? (value ? "NeutralDark" : "NeutralLight") : (value ? "Twilight" : "TwilightLight")); root.act("dark-set " + (value ? "on" : "off")); }
             }
         }
 
