@@ -170,6 +170,7 @@ bash "$REPO/scripts/make-grub-theme.sh" "$PROFILE/grub/themes/twilightos" \
     "$REPO/theme/branding/logo-screen.svg" "$REPO/theme/grub/theme.txt"
 mkdir -p "$AIR/usr/share/grub/themes"
 cp -r "$PROFILE/grub/themes/twilightos" "$AIR/usr/share/grub/themes/twilightos"
+install -Dm644 "$REPO/theme/grub/30_other-systems" "$AIR/usr/share/twilightos/grub/30_other-systems"
 
 log "Staging login (SDDM) and logout screens"
 install -d "$AIR/usr/share/sddm/themes"

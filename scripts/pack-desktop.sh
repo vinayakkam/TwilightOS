@@ -63,6 +63,18 @@ post_upgrade() {
     # the boot menu reads its own copy of the theme
     if [ -d /boot/grub/themes/twilightos ]; then
         cp -r /usr/share/grub/themes/twilightos/. /boot/grub/themes/twilightos/ || true
+        # list other Linux systems in the boot menu; it is only written again when this is new
+        if ! cmp -s /usr/share/twilightos/grub/30_other-systems /etc/grub.d/30_other-systems; then
+            install -m755 /usr/share/twilightos/grub/30_other-systems /etc/grub.d/30_other-systems || true
+            if /etc/grub.d/30_other-systems 2>/dev/null | grep -q '^menuentry'; then
+                sed -i 's/^GRUB_TIMEOUT=3$/GRUB_TIMEOUT=10/' /etc/default/grub
+            fi
+            if grub-mkconfig -o /boot/grub/grub.cfg.twilightos >/dev/null 2>&1 && grub-script-check /boot/grub/grub.cfg.twilightos; then
+                mv /boot/grub/grub.cfg.twilightos /boot/grub/grub.cfg
+            else
+                rm -f /boot/grub/grub.cfg.twilightos
+            fi
+        fi
     fi
     systemd-tmpfiles --create twilightos-signin.conf 2>/dev/null || true
 }
