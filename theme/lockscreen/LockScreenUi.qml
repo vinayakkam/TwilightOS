@@ -43,7 +43,36 @@ Item {
     property bool expectingPrompt: true
     property bool showPrompt: false
     property bool noPasswordUnlock: false
+    // Enter can come before the system has asked for the password (it needs a moment after waking,
+    // and waits after a wrong one): keep the answer until it does, or it would be lost
+    property bool pending: false
     property string pendingPassword
+    // while a password is being checked nothing can be added to it: that would count as a wrong try
+    property bool checking: false
+    function respond(text) {
+        if (checking) return;
+        if (authenticator.promptForSecret && !authenticator.inPasswordDelay) {
+            forget();
+            checking = true;
+            authenticator.respond(text);
+        } else {
+            pending = true; pendingPassword = text;
+            authenticator.startAuthenticating();
+        }
+    }
+    function forget() { pending = false; pendingPassword = ""; }
+
+    function config(file) {
+        const x = new XMLHttpRequest();
+        try {
+            x.open("GET", StandardPaths.writableLocation(StandardPaths.ConfigLocation) + "/" + file, false);
+            x.send();
+        } catch (e) { return ""; }
+        return x.responseText || "";
+    }
+    // the Neutral Light picture is the one background too pale for light text
+    readonly property bool paleWallpaper: /^Image=.*\/logo-light\.png$/m.test(config("kscreenlockerrc"))
+    readonly property color clockColor: paleWallpaper ? "#1c2130" : textColor
 
     Kirigami.Theme.inherit: false
     Kirigami.Theme.colorSet: Kirigami.Theme.Complementary
@@ -73,6 +102,7 @@ Item {
         target: authenticator
         function onFailed(kind) {
             if (kind != 0) return;     // non-interactive authenticators
+            ui.checking = false;
             ui.handleMessage(i18ndc("plasma_shell_org.kde.plasma.desktop", "@info:status", "Unlocking failed"));
             root.clearPassword();
             authenticator.startAuthenticating();
@@ -80,6 +110,7 @@ Item {
             shake.restart();
         }
         function onSucceeded() {
+            ui.checking = false;
             authenticator.stopAuthenticating();
             if (!ui.expectingPrompt || authenticator.hadPrompt) {
                 Qt.quit();
@@ -94,15 +125,10 @@ Item {
         function onPromptChanged() { ui.handleMessage(authenticator.prompt); }
         function onPromptForSecretChanged() {
             password.forceActiveFocus();
+            if (ui.pending) ui.respond(ui.pendingPassword);
             if (ui.showPrompt) ui.handleMessage(authenticator.promptForSecret);
         }
-        function onPamTimeoutChanged() {
-            if (!authenticator.pamTimeout && ui.pendingPassword.length > 0) {
-                authenticator.respond(ui.pendingPassword);
-                ui.pendingPassword = "";
-                password.enabled = true;
-            }
-        }
+        function onInPasswordDelayChanged() { if (ui.pending) ui.respond(ui.pendingPassword); }
     }
 
     Connections {
@@ -113,7 +139,7 @@ Item {
     SessionManagement { id: sessionManagement }
     Connections {
         target: sessionManagement
-        function onAboutToSuspend() { root.clearPassword(); }
+        function onAboutToSuspend() { ui.forget(); root.clearPassword(); }
     }
     KeyboardIndicator.KeyState { id: capsLock; key: Qt.Key_CapsLock }
 
@@ -155,7 +181,7 @@ Item {
             authenticator.startAuthenticating();
         }
         Keys.onEscapePressed: {
-            if (uiVisible) { uiVisible = false; root.clearPassword(); }
+            if (uiVisible) { uiVisible = false; ui.forget(); root.clearPassword(); }
         }
         Keys.onPressed: (event) => {
             if (!uiVisible) {
@@ -220,8 +246,8 @@ Item {
         Rectangle {   // soft navy scrim, stronger while signing in
             anchors.fill: parent
             gradient: Gradient {
-                GradientStop { position: 0.0; color: Qt.rgba(0.05, 0.08, 0.16, lockRoot.uiVisible ? 0.45 : 0.10) }
-                GradientStop { position: 1.0; color: Qt.rgba(0.05, 0.08, 0.16, lockRoot.uiVisible ? 0.70 : 0.35) }
+                GradientStop { position: 0.0; color: Qt.rgba(0.05, 0.08, 0.16, lockRoot.uiVisible ? 0.45 : ui.paleWallpaper ? 0 : 0.10) }
+                GradientStop { position: 1.0; color: Qt.rgba(0.05, 0.08, 0.16, lockRoot.uiVisible ? 0.70 : ui.paleWallpaper ? 0.06 : 0.35) }
             }
         }
 
@@ -238,31 +264,26 @@ Item {
             Text {
                 id: timeText
                 anchors.horizontalCenter: parent.horizontalCenter
-                color: ui.textColor
+                color: ui.clockColor
                 font.family: "Inter"
                 font.pixelSize: Math.round(ui.height * 0.13)
                 font.weight: Font.DemiBold
                 style: Text.Raised
-                styleColor: Qt.rgba(0, 0, 0, 0.25)
+                styleColor: ui.paleWallpaper ? "transparent" : Qt.rgba(0, 0, 0, 0.25)
             }
             Text {
                 id: dateText
                 anchors.horizontalCenter: parent.horizontalCenter
-                color: ui.textColor
+                color: ui.clockColor
                 font.family: "Inter"
                 font.pixelSize: Math.round(ui.height * 0.028)
                 font.weight: Font.Medium
                 style: Text.Raised
-                styleColor: Qt.rgba(0, 0, 0, 0.25)
+                styleColor: ui.paleWallpaper ? "transparent" : Qt.rgba(0, 0, 0, 0.25)
             }
             // the same 24-hour choice as the top-bar clock
             readonly property bool use24: {
-                const x = new XMLHttpRequest();
-                try {
-                    x.open("GET", StandardPaths.writableLocation(StandardPaths.ConfigLocation) + "/twilightosrc", false);
-                    x.send();
-                } catch (e) { return true; }
-                return !/^Use24Hour=false/m.test(x.responseText || "");
+                return !/^Use24Hour=false/m.test(ui.config("twilightosrc"));
             }
             Timer {
                 interval: 1000; running: true; repeat: true; triggeredOnStart: true
@@ -346,6 +367,7 @@ Item {
                     leftPadding: 14
                     rightPadding: 42
                     focus: true
+                    readOnly: ui.checking
                     background: Rectangle {
                         radius: 6
                         color: Qt.rgba(0.05, 0.08, 0.16, 0.55)
@@ -388,7 +410,19 @@ Item {
                             onClicked: { password.reveal = !password.reveal; password.forceActiveFocus(); }
                         }
                     }
-                    Keys.onEscapePressed: (e) => { if (text.length) text = ""; else lockRoot.uiVisible = false; }
+                    Keys.onPressed: (e) => {
+                        if (e.key === Qt.Key_Escape) {
+                            ui.forget();
+                            if (text.length) text = ""; else lockRoot.uiVisible = false;
+                            e.accepted = true;
+                            return;
+                        }
+                        // the field can have the keyboard while the clock still shows. A letter counts
+                        // as the start of the password; Space and Enter only wake the screen
+                        const asleep = !lockRoot.uiVisible;
+                        if (asleep) lockRoot.uiVisible = true;
+                        e.accepted = asleep && [Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter].includes(e.key);
+                    }
                 }
                 Button {
                     id: submit
@@ -396,12 +430,7 @@ Item {
                     Layout.preferredHeight: 40
                     Layout.leftMargin: 6
                     onClicked: {
-                        if (authenticator.pamTimeout) {
-                            ui.pendingPassword = password.text;
-                            password.enabled = false;
-                        } else {
-                            authenticator.respond(password.text);
-                        }
+                        ui.respond(password.text);
                     }
                     contentItem: Kirigami.Icon { source: "go-next"; color: "#ffffff"; isMask: true; implicitWidth: 18; implicitHeight: 18 }
                     background: Rectangle {
@@ -421,8 +450,8 @@ Item {
                 id: unlockButton
                 visible: ui.noPasswordUnlock
                 Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: 200
-                Layout.preferredHeight: 40
+                implicitWidth: 200
+                implicitHeight: 40
                 onClicked: Qt.quit()
                 Keys.onReturnPressed: clicked()
                 Keys.onEnterPressed: clicked()

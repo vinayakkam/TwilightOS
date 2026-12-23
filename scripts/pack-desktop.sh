@@ -12,7 +12,7 @@ air=${1%/} out=$2 ver=$3 rel=$4
 work=$(mktemp -d /var/tmp/twilightos-desktop.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 root="$work/root"
-mkdir -p "$root" "$work/home" "$work/pkg"
+mkdir -p "$root" "$work/home" "$work/dist"
 
 take() {    # move a path, relative to airootfs, into the package
     [[ -e "$air/$1" || -L "$air/$1" ]] || { echo "pack-desktop: missing $1" >&2; exit 1; }
@@ -69,14 +69,14 @@ post_upgrade() {
 INS
 chown -R nobody "$work"
 chmod 755 "$work"
-(cd "$work" && runuser -u nobody -- env HOME="$work/home" PKGDEST="$work/pkg" PACKAGER="TwilightOS Project" PKGEXT=.pkg.tar.zst \
+(cd "$work" && runuser -u nobody -- env HOME="$work/home" PKGDEST="$work/dist" PACKAGER="TwilightOS Project <noreply@github.com>" PKGEXT=.pkg.tar.zst \
     makepkg --force --nodeps --noconfirm --noprogressbar >"$work/log" 2>&1) || { tail -20 "$work/log" >&2; exit 1; }
 
 mkdir -p "$out"
 rm -f "$out"/twilightos-desktop-*.pkg.tar.zst "$out"/twilightos.db* "$out"/twilightos.files*
-cp "$work"/pkg/twilightos-desktop-*.pkg.tar.zst "$out/"
-(cd "$work/pkg" && repo-add -q twilightos.db.tar.gz twilightos-desktop-*.pkg.tar.zst)
+cp "$work"/dist/twilightos-desktop-*.pkg.tar.zst "$out/"
+(cd "$work/dist" && repo-add -q twilightos.db.tar.gz twilightos-desktop-*.pkg.tar.zst)
 # real files, not links: release files can't be links
-cp -L "$work/pkg/twilightos.db" "$out/twilightos.db"
-cp -L "$work/pkg/twilightos.files" "$out/twilightos.files"
+cp -L "$work/dist/twilightos.db" "$out/twilightos.db"
+cp -L "$work/dist/twilightos.files" "$out/twilightos.files"
 ls -lh "$out"
