@@ -163,8 +163,8 @@ cat > "$AIR/usr/share/wallpapers/Twilight/metadata.json" <<'EOF'
 EOF
 
 log "Generating the TwilightOS GRUB theme (ISO boot menu + installed systems)"
-bash "$REPO/scripts/make-grub-theme.sh" "$PROFILE/grub/themes/twilightos" "$DENALI" \
-    "$REPO/theme/branding/twilightos-logo.svg" "$REPO/theme/grub/theme.txt"
+bash "$REPO/scripts/make-grub-theme.sh" "$PROFILE/grub/themes/twilightos" \
+    "$REPO/theme/branding/logo-screen.svg" "$REPO/theme/grub/theme.txt"
 mkdir -p "$AIR/usr/share/grub/themes"
 cp -r "$PROFILE/grub/themes/twilightos" "$AIR/usr/share/grub/themes/twilightos"
 
@@ -172,6 +172,7 @@ log "Staging login (SDDM) and logout screens"
 install -d "$AIR/usr/share/sddm/themes"
 rsync -a --no-owner --no-group "$REPO/theme/sddm/twilightos/" "$AIR/usr/share/sddm/themes/twilightos/"
 install -m644 "$DENALI" "$AIR/usr/share/sddm/themes/twilightos/background.jpg"
+install -m644 "$PROFILE/grub/themes/twilightos/background.png" "$AIR/usr/share/sddm/themes/twilightos/logo.png"
 install -d "$AIR/usr/share/twilightos/logout" "$AIR/usr/share/twilightos/lockscreen"
 install -m644 "$REPO"/theme/logout/*.qml "$AIR/usr/share/twilightos/logout/"
 install -m644 "$REPO"/theme/lockscreen/*.qml "$AIR/usr/share/twilightos/lockscreen/"

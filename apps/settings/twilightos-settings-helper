@@ -155,6 +155,37 @@ theme-get)
     echo "scheme=$(kreadconfig6 --file kdeglobals --group General --key ColorScheme --default Twilight)"
     echo "accent=$(kreadconfig6 --file kdeglobals --group General --key AccentColor)"
     ;;
+signin-sync)
+    # the sign-in screen shows this person's desktop picture and accent. It can't read home
+    # folders, so copy them where it can (twilightos-signin-look.path runs this on changes)
+    d=/var/lib/twilightos/signin; u=$(id -un)
+    [ -d "$d" ] || exit 0
+    # twilightos-signin-look.path reacts to nothing at all while one of its files is missing
+    c="${XDG_CONFIG_HOME:-$HOME/.config}/twilightosrc"; [ -e "$c" ] || : > "$c"
+    look=logo; key=""; src=""
+    if [ "$(kreadconfig6 --file twilightosrc --group SignIn --key Background --default desktop)" = desktop ]; then
+        src=$(desktop_wallpaper)
+        if [ -z "$src" ]; then
+            # no picture: a plain colour, or just that the desktop isn't running yet
+            busctl --user status org.kde.plasmashell >/dev/null 2>&1 || exit 0
+        fi
+        # KDE's own wallpapers are folders with one file per screen size
+        [ -d "$src" ] && src=$(ls -S "$src"/contents/images/* 2>/dev/null | head -n1)
+        if [ -f "$src" ] && [ "$(stat -Lc %s "$src")" -lt 60000000 ]; then
+            look=picture; key=$(stat -Lc '%n %s %Y' "$src" | cksum | cut -d' ' -f1)
+        fi
+    fi
+    accent=$(kreadconfig6 --file kdeglobals --group General --key AccentColor)
+    case "$accent" in *,*,*) accent=$(printf '#%02x%02x%02x' $(echo "$accent" | tr ',' ' ')) ;; *) accent="" ;; esac
+    clock=24; [ "$(kreadconfig6 --file twilightosrc --group Clock --key Use24Hour --default true)" = false ] && clock=12
+    if [ $look = picture ] && ! { [ -f "$d/$u.picture" ] && grep -qx "key=$key" "$d/$u.look" 2>/dev/null; }; then
+        t=$(mktemp "$d/.$u.XXXXXX") && cat "$src" > "$t" && chmod 644 "$t" && mv -f "$t" "$d/$u.picture" || { rm -f "$t"; exit 1; }
+    fi
+    t=$(mktemp "$d/.$u.XXXXXX") && printf 'look=%s\naccent=%s\nclock=%s\nkey=%s\n' "$look" "$accent" "$clock" "$key" > "$t" &&
+        chmod 644 "$t" && mv -f "$t" "$d/$u.look"
+    [ $look = logo ] && rm -f "$d/$u.picture"
+    exit 0
+    ;;
 theme-set)       apply_scheme "$1" ;;           # Twilight | TwilightLight
 accent-set)
     hex=$(echo "$1" | tr -d '#' | tr 'A-F' 'a-f')
@@ -300,8 +331,8 @@ start-get)
     dbus-send --session --print-reply --type=method_call --dest=org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript \
         'string:var w=null; panels().forEach(function(p){ var f=p.widgets("org.twilightos.startmenu"); if (f.length && !w) w=f[0]; });
          if (w) { w.currentConfigGroup=["General"]; var d={scene:"picture",skyTime:"auto",iconSize:"medium",greeting:"true",firstTab:"favourites",places:"home,documents,downloads,pictures",match:"true",image:"/usr/share/wallpapers/Twilight/contents/images/2560x1440.jpg"};
-         var o=[]; for (var k in d) o.push(k+"="+w.readConfig(k,d[k])); print(o.join(";")); }' \
-        2>/dev/null | sed -n 's/^ *string "\(.*\)"$/\1/p' | tr ';' '\n'
+         var o=[]; for (var k in d) o.push(k+"="+w.readConfig(k,d[k])); print(o.join(String.fromCharCode(10))); }' \
+        2>/dev/null | sed 's/^ *string "//; s/"$//' | grep '^[a-zA-Z]*='
     ;;
 start-set)
     # start-set <option> <value>

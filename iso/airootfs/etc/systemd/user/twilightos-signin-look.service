@@ -1,0 +1,14 @@
+[Unit]
+Description=Give the sign-in screen the desktop's background and accent colour
+StartLimitIntervalSec=0
+# also once per sign-in, for a new account and for changes the watcher missed
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+# settings are often written several times in a row
+ExecStartPre=/usr/bin/sleep 2
+ExecStart=/usr/local/bin/twilightos-settings-helper signin-sync
+
+[Install]
+WantedBy=graphical-session.target

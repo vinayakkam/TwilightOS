@@ -1,0 +1,10 @@
+[Unit]
+Description=Watch for a new desktop background or accent colour
+
+[Path]
+PathChanged=%h/.config/plasma-org.kde.plasma.desktop-appletsrc
+PathChanged=%h/.config/kdeglobals
+PathChanged=%h/.config/twilightosrc
+
+[Install]
+WantedBy=default.target

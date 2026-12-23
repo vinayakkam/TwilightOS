@@ -46,3 +46,5 @@
 /etc/systemd/system/multi-user.target.wants/hv_kvp_daemon.service    /usr/lib/systemd/system/hv_kvp_daemon.service
 /etc/systemd/system/multi-user.target.wants/hv_vss_daemon.service    /usr/lib/systemd/system/hv_vss_daemon.service
 /etc/systemd/system/sockets.target.wants/cups.socket                  /usr/lib/systemd/system/cups.socket
+/etc/systemd/user/default.target.wants/twilightos-signin-look.path   ../twilightos-signin-look.path
+/etc/systemd/user/graphical-session.target.wants/twilightos-signin-look.service   ../twilightos-signin-look.service
