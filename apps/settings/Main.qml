@@ -1379,7 +1379,7 @@ QQC2.ApplicationWindow {
                             state = "installing"; s = Object.assign({}, s, { step: "" });
                             app.pset("updates", "install", [], j => {
                                 state = "";
-                                if (j.ok) { packages = []; apps = []; checked = true; }
+                                if (j.ok) { packages = []; apps = []; checked = true; app.refresh("all"); }
                                 app.pget("updates", "", r => s = r);
                             });
                         }
@@ -1393,6 +1393,8 @@ QQC2.ApplicationWindow {
                             const was = upd.state === "installing" && upd.s.running && !j.running;
                             upd.s = Object.assign({ last: "" }, upd.s, j);
                             if (j.running) upd.state = "installing"; else if (was) { upd.state = ""; upd.packages = []; upd.apps = []; }
+                            // opening the page looks for updates by itself, once
+                            else if (upd.state === "" && !upd.checked && !j.live && !j.restart) upd.check();
                         })
                     }
                     Rectangle {
@@ -1421,7 +1423,7 @@ QQC2.ApplicationWindow {
                                 primary: upd.count > 0 || !upd.restart
                                 onClicked: if (upd.busy) return; else if (upd.count > 0) upd.install(); else upd.check()
                             }
-                            Button { visible: !upd.busy && upd.restart; text: "Restart"; primary: upd.count === 0; onClicked: app.open("qdbus6 org.kde.LogoutPrompt /LogoutPrompt promptReboot") }
+                            Button { visible: !upd.busy && upd.restart && upd.count === 0; text: "Restart"; primary: upd.count === 0; onClicked: app.open("qdbus6 org.kde.LogoutPrompt /LogoutPrompt promptReboot") }
                         }
                     }
                     Setting { icon: "edit-undo"; title: "Snapshots"; subtitle: "A snapshot of the system is kept from before each update (the last 10)"; chevron: false }
@@ -1438,7 +1440,7 @@ QQC2.ApplicationWindow {
                             required property var modelData
                             Layout.fillWidth: true
                             Layout.leftMargin: 18; Layout.rightMargin: 18
-                            Label { text: modelData.name; font.pixelSize: 13; Layout.fillWidth: true }
+                            Label { text: modelData.name === "twilightos-desktop" ? "TwilightOS" : modelData.name; font.pixelSize: 13; Layout.fillWidth: true }
                             Sub { text: modelData.old + "  →  " + modelData.new }
                         }
                     }
