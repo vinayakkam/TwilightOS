@@ -160,8 +160,10 @@ Item {
         Keys.onPressed: (event) => {
             if (!uiVisible) {
                 uiVisible = true;
-                // Let the first key land in the password field, like Windows
-                if (event.text && event.text.length === 1 && event.text >= " ") {
+                // Let the first key land in the password field, like Windows. Space only wakes
+                // the screen: as part of the password it would make the right one fail
+                if (event.text === " ") { event.accepted = true; return; }
+                if (event.text && event.text.length === 1 && event.text > " " && event.text !== "\u007f") {
                     password.text += event.text;
                     event.accepted = true;
                     return;
@@ -204,6 +206,9 @@ Item {
         }
         MultiEffect {
             anchors.fill: parent
+            // reaches past the screen while blurred, or the blur darkens the edges
+            anchors.margins: lockRoot.uiVisible ? -64 : 0
+            autoPaddingEnabled: false
             source: wallSource
             blurEnabled: true
             blurMax: 64
