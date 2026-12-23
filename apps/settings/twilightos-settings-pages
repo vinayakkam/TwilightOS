@@ -907,6 +907,9 @@ def get_defaults(_):
         cands = [{"id": i, "name": a["name"], "icon": a["icon"]} for i, a in apps.items()
                  if not a["nodisplay"] and any(m in a["mime"] for m in k["mimes"])]
         cur = out("xdg-mime", "query", "default", k["mimes"][0])
+        # some apps open a kind through a hidden entry (Okular: one per file type)
+        if cur in apps and cur not in [c["id"] for c in cands]:
+            cands = [c for c in cands if c["name"] != apps[cur]["name"]] + [{"id": cur, "name": apps[cur]["name"], "icon": apps[cur]["icon"]}]
         kinds.append({"id": kid, "title": k["title"], "current": cur, "candidates": sorted(cands, key=lambda c: c["name"])})
     terms = [{"id": i, "name": a["name"], "icon": a["icon"]} for i, a in apps.items() if "TerminalEmulator" in a["cats"] and not a["nodisplay"]]
     kinds.append({"id": "terminal", "title": "Terminal", "current": rc("kdeglobals", "General", "TerminalService", "org.kde.konsole.desktop"),
