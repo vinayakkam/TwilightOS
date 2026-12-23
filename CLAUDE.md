@@ -184,6 +184,21 @@ Boot menu and sign-in screen (2026-12-23):
   `twilightos-signin-look.path`/`.service`. The path unit ignores every change while any of its
   files is missing, so signin-sync creates `twilightosrc`.
 
+Updates and Neutral themes (2026-12-23):
+- Everything TwilightOS puts on the system is one pacman package, `twilightos-desktop`:
+  `scripts/pack-desktop.sh` moves it out of the staged airootfs (live-only files stay). New files
+  in airootfs outside the paths it takes don't reach installed systems. Version = ISO date,
+  pkgrel = CI run number.
+- Installed systems have `[twilightos]` in pacman.conf -> `releases/latest/download`. **Every
+  release must carry twilightos.db, .files and the package**, or `pacman -Syu` fails for everyone.
+  Unsigned for now (`Optional TrustAll`); signing needs a key in the repo's secrets.
+- `scripts/enable-updates.sh` moves installs from older ISOs over.
+- Colour schemes NeutralDark/NeutralLight are made from the Twilight ones; light = name ends in
+  "Light". The logo pictures have their own start menu header (`logo-menu-*.svg`), and the light one
+  needs dark text on the lock screen (`paleWallpaper`) and sign-in screen (`tone=pale`).
+- Lock screen: PAM may not have asked yet when Enter comes, so the answer waits (`ui.respond`).
+  `loginctl lock-session` over ssh locks the ssh session: use `lock-sessions` as root.
+
 Open:
 - Owner said "rewrite cmd": unclear; ask what they mean.
 - Old Rust install on C: (C:/Users/User/.cargo and .rustup, ~3.3 GB): owner hasn't

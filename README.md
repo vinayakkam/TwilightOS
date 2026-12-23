@@ -9,7 +9,7 @@ KDE Plasma 6, reworked so it feels at home for people coming from Windows, with 
 macOS-style conveniences, its own look, and an installed desktop that idles well under
 1 GB of RAM.
 
-[Download](#download) · [Tour](#tour) · [Install](#installing) · [Performance](#performance) · [Build it yourself](#building-from-source)
+[Download](#download) · [Tour](#tour) · [Install](#installing) · [Update](#updating) · [Performance](#performance) · [Build it yourself](#building-from-source)
 
 ![TwilightOS desktop](docs/screenshots/desktop.jpg)
 
@@ -26,15 +26,16 @@ macOS-style conveniences, its own look, and an installed desktop that idles well
   of day fades into your apps. Search and calculate from the first key press, drag
   favourites into order, and personalise it without leaving the menu.
 - **Themes that match everywhere.** One click sets the colours and one background for the
-  desktop, Start menu and lock screen. Seven come with it, or make and save your own.
+  desktop, Start menu, lock screen and sign-in screen. Nine come with it, from mountain
+  sunsets to plain neutral greys, or make and save your own.
 - **Windows-style tools, written for TwilightOS.** Settings, Task Manager and
   Quick Settings all follow the accent colour, and their icons recolour with it.
   **Every setting is changed inside the Settings app**. It never hands you off to KDE's
   own control panels.
 - **Zero CPU at idle.** An idle desktop uses 0.0% CPU for every process: the widgets are
   event-driven and there are no watchdog timers.
-- **Updates in Settings.** Settings › Update lists and installs system and app updates, and
-  a snapshot from before each one is kept.
+- **Updates in Settings.** Settings › Update installs new TwilightOS versions along with
+  system and app updates, and a snapshot from before each one is kept.
 - **Setup, the installer.** A step-by-step installer like Windows Setup: language,
   disk, account, then a progress screen. It installs onto btrfs with snapshots and the
   TwilightOS boot menu, on its own or **next to Windows or another Linux**.
@@ -269,6 +270,23 @@ Installs typically take 5–15 minutes. The full log is in `/run/twilightos-inst
 
 ---
 
+## Updating
+
+**Settings › Update** looks for updates when you open it, and a notification tells you once a
+day when some are ready. New versions of TwilightOS arrive there too: your files, apps and
+settings stay as they are, and a snapshot of the system from before the update is kept. Restart
+when it asks. In a terminal, `sudo pacman -Syu` does the same.
+
+**Installed TwilightOS from an ISO older than 2026.12.23?** Those versions can't see new ones yet.
+Run this once, then restart:
+
+```sh
+curl -fLO https://raw.githubusercontent.com/vinayakkam/TwilightOS/main/scripts/enable-updates.sh
+sudo bash enable-updates.sh
+```
+
+---
+
 ## Keyboard shortcuts
 
 | Keys | Action |
@@ -344,7 +362,9 @@ A build takes 10–15 minutes.
 
 **Releases are built by GitHub Actions** (`.github/workflows/build-iso.yml`): push a tag
 such as `v2026.12.01` (or run the workflow by hand with a tag) and it builds the ISO and
-attaches it, with its checksum, to that release as a single file. The workflow stops if
+attaches it, with its checksum, to that release as a single file. The release also carries the
+`twilightos-desktop` package and its small pacman repository (`scripts/pack-desktop.sh`), which is
+where installed systems get the new version from. The workflow stops if
 the ISO reaches GitHub's 2 GiB per-file limit. Run it by hand without a tag for a test
 build (kept as a workflow artifact for a week).
 
@@ -371,8 +391,8 @@ build (kept as a workflow artifact for a week).
   for anything else, make some empty space first with KDE Partition Manager (included).
 - On BIOS machines the live ISO shows the plain boot menu (the themed one is UEFI);
   installed systems get the themed menu on both.
-- Updates come straight from Arch Linux (Settings › Update, or `sudo pacman -Syu`). There is no
-  TwilightOS update channel yet.
+- The TwilightOS update package isn't signed yet; it is downloaded over HTTPS from this repository's
+  releases. System packages come from Arch Linux and are signed as usual.
 
 ## Credits
 
