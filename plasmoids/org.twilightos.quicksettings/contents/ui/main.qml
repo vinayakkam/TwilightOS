@@ -488,6 +488,14 @@ PlasmoidItem {
         Layout.preferredHeight: panelCol.implicitHeight + 20
         Layout.minimumHeight: Layout.preferredHeight
         Layout.maximumHeight: Layout.preferredHeight
+        // no blur by default (memory), so keep what is behind the box from showing through the text
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -4
+            radius: 5
+            color: Kirigami.Theme.backgroundColor
+            opacity: 0.97
+        }
         ColumnLayout {
         id: panelCol
         anchors { left: parent.left; right: parent.right; top: parent.top; margins: 10 }
@@ -506,7 +514,7 @@ PlasmoidItem {
             columnSpacing: 8
 
             Tile {
-                iconName: root.st.wifi === "enabled" ? "network-wireless" : "network-wireless-disconnected"
+                iconName: root.st.type === "ethernet" ? "network-wired-activated" : root.st.wifi === "enabled" ? "network-wireless" : "network-wireless-disconnected"
                 label: root.st.type === "ethernet" ? i18n("Network") : i18n("Wi-Fi")
                 sub: root.st.type === "wifi" ? root.st.conn : (root.st.type === "ethernet" ? i18n("Ethernet connected") : (root.st.wifi === "enabled" ? i18n("Not connected") : i18n("Off")))
                 on: root.st.wifi === "enabled"
