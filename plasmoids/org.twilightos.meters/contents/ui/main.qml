@@ -115,7 +115,9 @@ PlasmoidItem {
             Process.ProcessDataModel {
                 enabled: true
                 flatList: true
-                enabledAttributes: ["name", "usage", "vmPSS"]
+                // vmURSS: memory of its own, readable for every process (vmPSS isn't). vmRSS (hidden)
+                // tells kernel threads apart: they have none
+                enabledAttributes: ["name", "usage", "vmURSS", "vmRSS"]
             }
         }
     }
@@ -125,13 +127,18 @@ PlasmoidItem {
         sortColumn: 1
         sortRoleName: "Value"
         sortOrder: Qt.DescendingOrder
+        filterRowCallback: (row, parent) => sourceModel.data(sourceModel.index(row, 3, parent), Process.ProcessDataModel.Value) > 0
     }
     property var busiestRows: []      // ("top" is a built-in property)
     function refreshTop() {
         const rows = [];
         if (!procLoader.item) { busiestRows = rows; return; }
-        const n = Math.min(5, busiest.rowCount());
-        for (let r = 0; r < n; r++) {
+        // most are at 0% on an idle PC: the ones with the most memory come first among those
+        const val = (r, c) => busiest.data(busiest.index(r, c), Process.ProcessDataModel.Value) || 0;
+        const order = [];
+        for (let r = 0; r < busiest.rowCount(); r++) order.push([r, Math.round(val(r, 1)), val(r, 2)]);
+        order.sort((a, b) => b[1] - a[1] || b[2] - a[2]);
+        for (const [r] of order.slice(0, 5)) {
             rows.push({
                 name: busiest.data(busiest.index(r, 0), Qt.DisplayRole) || "",
                 cpu: busiest.data(busiest.index(r, 1), Qt.DisplayRole) || "0%",
@@ -268,9 +275,23 @@ PlasmoidItem {
         Text { text: parent.value; color: root.textColor; font.family: "Inter"; font.pixelSize: 12; font.features: { "tnum": 1 } }
     }
 
-    fullRepresentation: ColumnLayout {
-        Layout.preferredWidth: Kirigami.Units.gridUnit * 21
-        Layout.preferredHeight: implicitHeight
+    fullRepresentation: Item {
+        Layout.preferredWidth: Kirigami.Units.gridUnit * 21 + 20
+        Layout.minimumWidth: Layout.preferredWidth
+        Layout.preferredHeight: boxCol.implicitHeight + 20
+        Layout.minimumHeight: Layout.preferredHeight
+        Layout.maximumHeight: Layout.preferredHeight
+        // no blur by default (memory), so keep what is behind the box from showing through the text
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -4
+            radius: 5
+            color: Kirigami.Theme.backgroundColor
+            opacity: 0.97
+        }
+        ColumnLayout {
+        id: boxCol
+        anchors { left: parent.left; right: parent.right; top: parent.top; margins: 10 }
         spacing: 10
 
         Card {
@@ -340,6 +361,7 @@ PlasmoidItem {
             color: tmArea.containsMouse ? Qt.lighter(root.accent, 1.08) : root.accent
             Text { anchors.centerIn: parent; text: "Open Task Manager"; color: root.accentText; font.family: "Inter"; font.pixelSize: 13; font.weight: Font.DemiBold }
             MouseArea { id: tmArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: exec.run("twilightos-taskmanager") }
+        }
         }
     }
 }
