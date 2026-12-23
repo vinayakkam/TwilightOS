@@ -200,7 +200,9 @@ Updates and Neutral themes (2026-12-23):
   `loginctl lock-session` over ssh locks the ssh session: use `lock-sessions` as root.
 
 Testing and the web page (2026-12-23):
-- `docs/index.html` is the web page (for GitHub Pages, /docs on main); `docs/screenshots` serve it and the README.
+- The web page is `projects/twilightos/` in the owner's OLIT site (`D:\OLIT.github.io`, live at olittechnologies.co.in,
+  push = deploy). Keep its style: only pictures (`shots/`, from `docs/screenshots`) and the `SHOTS` list. After a release run
+  its `tools/update_twilightos_release.py`.
 - `scripts/test-vm.ps1 -VmName X` makes a second VM; keep the old one for update tests. Setup turns the
   firewall on, so ssh into a fresh install needs `sudo ufw allow 22/tcp` first.
 - Not UEFI: the ISO uses syslinux (`iso/syslinux`, picture from `theme/branding/bios-splash.svg`).
