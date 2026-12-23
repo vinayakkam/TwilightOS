@@ -101,9 +101,9 @@ Sign-in options); any key or click brings in the password box.
 
 ### Sign in, lock and sign out
 
-| Sign-in screen | Lock screen |
-|---|---|
-| ![Sign-in screen](docs/screenshots/login.jpg) | ![Lock screen](docs/screenshots/lock.jpg) |
+| Sign-in screen | Password box | Lock screen |
+|---|---|---|
+| ![Sign-in screen](docs/screenshots/login.jpg) | ![Password box](docs/screenshots/login-password.jpg) | ![Lock screen](docs/screenshots/lock.jpg) |
 
 Both password boxes have an eye button to show what you typed.
 
@@ -138,6 +138,15 @@ Press the **Win/Meta** key or the dock's first button.
 | Favourites | Search |
 |---|---|
 | ![Launcher](docs/screenshots/start.jpg) | ![Launcher search](docs/screenshots/start-search.jpg) |
+
+### Themes
+
+A theme sets the colours, the accent and one background for the desktop, Start menu, lock screen
+and sign-in screen. Pick one in **Settings › Personalisation**, or choose *Make your own*.
+
+| Daylight | Neutral Light | Neutral Dark |
+|---|---|---|
+| ![Daylight](docs/screenshots/light-start.jpg) | ![Neutral Light](docs/screenshots/neutral-light.jpg) | ![Neutral Dark](docs/screenshots/neutral-dark.jpg) |
 
 ### Quick Settings and notifications
 
@@ -273,7 +282,11 @@ Installs typically take 5–15 minutes. The full log is in `/run/twilightos-inst
 ## Updating
 
 **Settings › Update** looks for updates when you open it, and a notification tells you once a
-day when some are ready. New versions of TwilightOS arrive there too: your files, apps and
+day when some are ready.
+
+![Settings, Update page](docs/screenshots/settings-update.jpg)
+
+New versions of TwilightOS arrive there too: your files, apps and
 settings stay as they are, and a snapshot of the system from before the update is kept. Restart
 when it asks. In a terminal, `sudo pacman -Syu` does the same.
 
