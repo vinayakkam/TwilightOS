@@ -238,8 +238,14 @@ QQC2.ApplicationWindow {
         { id: "desert",   name: "Desert",   scheme: "TwilightLight", accent: "#e06a3a", wall: "dunes-dawn", scene: "dunes", time: "dawn" },
         { id: "tide",     name: "Tide",     scheme: "Twilight",      accent: "#5eb7d0", wall: "ocean-sunset", scene: "ocean", time: "sunset" },
         { id: "pine",     name: "Pine",     scheme: "Twilight",      accent: "#5fd39b", wall: "forest-dawn", scene: "forest", time: "dawn" },
-        { id: "neon",     name: "Neon",     scheme: "Twilight",      accent: "#a46bff", wall: "city-night", scene: "city", time: "night" }
+        { id: "neon",     name: "Neon",     scheme: "Twilight",      accent: "#a46bff", wall: "city-night", scene: "city", time: "night" },
+        { id: "neutral-light", name: "Neutral Light", scheme: "NeutralLight", accent: "#5f6b82", wall: "/usr/share/twilightos/scenes/logo-light.png", scene: "picture", time: "auto" },
+        { id: "neutral-dark",  name: "Neutral Dark",  scheme: "NeutralDark",  accent: "#aeb8cc", wall: "/usr/share/twilightos/scenes/logo-dark.png", scene: "picture", time: "auto" }
     ]
+    // light or dark, and the surface colour a scheme gives windows (for the previews)
+    function isDark(scheme) { return !/Light$/.test(scheme || ""); }
+    function isNeutral(scheme) { return /^Neutral/.test(scheme || ""); }
+    function surface(scheme) { return isNeutral(scheme) ? (isDark(scheme) ? "#191b1f" : "#f4f5f7") : isDark(scheme) ? "#0d1428" : "#f6f4f0"; }
     function fileName(p) { return String(p || "").split("/").pop(); }
     function wallFile(w) { return w.startsWith("/") ? w : "/usr/share/twilightos/scenes/" + w + ".jpg"; }
     function fileUrl(p) { return "file://" + encodeURI(p).replace(/#/g, "%23").replace(/\?/g, "%3F"); }
@@ -1084,7 +1090,7 @@ QQC2.ApplicationWindow {
                                 id: look
                                 required property var modelData
                                 readonly property bool current: app.isCurrent(modelData)
-                                readonly property bool dark: modelData.scheme === "Twilight"
+                                readonly property bool dark: app.isDark(modelData.scheme)
                                 activeFocusOnTab: true
                                 Keys.onSpacePressed: app.setTheme(modelData)
                                 Keys.onReturnPressed: app.setTheme(modelData)
@@ -1099,7 +1105,7 @@ QQC2.ApplicationWindow {
                                     // a little window in the look's own colours
                                     Rectangle {
                                         x: 14; y: 22; width: 104; height: 62; radius: 6
-                                        color: look.dark ? "#0d1428" : "#f6f4f0"
+                                        color: app.surface(look.modelData.scheme)
                                         Rectangle { x: 9; y: 10; width: 40; height: 7; radius: 3.5; color: look.modelData.accent }
                                         Rectangle { x: 9; y: 25; width: 82; height: 5; radius: 2.5; color: look.dark ? "#3a4568" : "#cfcbc3" }
                                         Rectangle { x: 9; y: 36; width: 64; height: 5; radius: 2.5; color: look.dark ? "#2b3556" : "#dedad2" }
@@ -1145,7 +1151,8 @@ QQC2.ApplicationWindow {
                         Layout.fillWidth: true
                         spacing: 12
                         Repeater {
-                            model: [["Twilight", "Dark", "#0d1428", "#1d2a4d"], ["TwilightLight", "Light", "#f6f4f0", "#ffffff"]]
+                            model: app.isNeutral(app.theme.scheme) ? [["NeutralDark", "Dark", "#191b1f", "#2b2e35"], ["NeutralLight", "Light", "#f4f5f7", "#ffffff"]]
+                                                                     : [["Twilight", "Dark", "#0d1428", "#1d2a4d"], ["TwilightLight", "Light", "#f6f4f0", "#ffffff"]]
                             delegate: Rectangle {
                                 required property var modelData
                                 readonly property bool current: (app.theme.scheme || "Twilight") === modelData[0]
@@ -1159,7 +1166,7 @@ QQC2.ApplicationWindow {
                                     Rectangle { x: 10; y: 10; width: 60; height: 8; radius: 4; color: app.accent }
                                     Rectangle { x: 10; y: 26; width: 110; height: 6; radius: 3; color: Qt.rgba(0.5, 0.5, 0.6, 0.5) }
                                     Rectangle { x: 10; y: 38; width: 90; height: 6; radius: 3; color: Qt.rgba(0.5, 0.5, 0.6, 0.35) } }
-                                Text { text: modelData[1]; x: 18; y: 104; font.family: "Inter"; font.pixelSize: 14; font.weight: Font.Medium; color: modelData[0] === "Twilight" ? "#f1eee6" : "#1b1b1f" }
+                                Text { text: modelData[1]; x: 18; y: 104; font.family: "Inter"; font.pixelSize: 14; font.weight: Font.Medium; color: app.isDark(modelData[0]) ? "#f1eee6" : "#1b1b1f" }
                                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: app.setScheme(modelData[0]) }
                             }
                         }
@@ -1354,11 +1361,15 @@ QQC2.ApplicationWindow {
                         readonly property bool busy: state !== ""
                         readonly property bool restart: !!s.restart
                         readonly property int count: packages.length + apps.length
+                        // a new version of TwilightOS itself, as opposed to the apps and system under it
+                        readonly property string release: { const p = packages.find(p => p.name === "twilightos-desktop"); return p ? p.new.replace(/-[^-]*$/, "") : ""; }
                         readonly property string title: state === "installing" ? "Installing updates…" : state === "checking" ? "Checking for updates…"
+                                                      : release ? "TwilightOS " + release + " is ready"
                                                       : count > 0 ? count + (count === 1 ? " update available" : " updates available")
                                                       : restart ? "Restart to finish updating" : checked ? "You're up to date" : "TwilightOS Update"
                         readonly property string detail: state === "installing" ? (s.step || "Starting") + ". You can keep using the PC, but don't turn it off."
                                                        : s.error ? s.error : s.live ? "This is the live session. Updates are kept once TwilightOS is installed."
+                                                       : release ? "A new version of TwilightOS" + (count > 1 ? ", and " + (count - 1) + (count === 2 ? " more update" : " more updates") : "") + ". Your files, apps and settings stay as they are."
                                                        : s.last ? "Last updated " + s.last : "The system and your apps, straight from Arch Linux and Flathub"
                         function check() {
                             state = "checking";
@@ -2122,7 +2133,7 @@ QQC2.ApplicationWindow {
             property string image: ""
             property string error: ""
             property bool saving: false
-            readonly property bool dark: scheme === "Twilight"
+            readonly property bool dark: app.isDark(scheme)
             readonly property string file: scene === "picture" ? image : app.sceneFile(scene, time)
             // opened by a link, the page can be here before the current look is known
             property bool filled: false
@@ -2133,7 +2144,7 @@ QQC2.ApplicationWindow {
                 if (filled || !known) return;
                 filled = true;
                 const from = old || { name: "", scheme: app.theme.scheme || "Twilight", accent: app.accentHex(), scene: app.start.scene || "picture", time: app.start.skyTime || "auto", wall: app.start.image || app.themes[0].wall };
-                scheme = from.scheme === "TwilightLight" ? "TwilightLight" : "Twilight";
+                scheme = ["TwilightLight", "NeutralDark", "NeutralLight"].includes(from.scheme) ? from.scheme : "Twilight";
                 accent = from.accent; scene = from.scene; time = from.time;
                 if (from.scene === "picture") image = from.wall;
                 thName.text = from.name;
@@ -2164,7 +2175,7 @@ QQC2.ApplicationWindow {
                 Rectangle {
                     anchors.centerIn: parent; anchors.verticalCenterOffset: -14
                     width: 330; height: 164; radius: 9
-                    color: thp.dark ? "#0d1428" : "#f6f4f0"
+                    color: app.surface(thp.scheme)
                     border.color: Qt.rgba(0.5, 0.5, 0.5, 0.3)
                     readonly property color ink: thp.dark ? "#f1eee6" : "#1b1b1f"
                     id: win
@@ -2180,7 +2191,7 @@ QQC2.ApplicationWindow {
                 Rectangle {
                     anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 10 }
                     width: 172; height: 30; radius: 9
-                    color: thp.dark ? "#0d1428" : "#f6f4f0"
+                    color: app.surface(thp.scheme)
                     Row {
                         anchors.centerIn: parent; spacing: 12
                         Repeater { model: 5; Rectangle { required property int index; width: 18; height: 18; radius: 5; color: index === 0 ? thp.accent : win.ink; opacity: index === 0 ? 1 : 0.25 } }
@@ -2193,8 +2204,8 @@ QQC2.ApplicationWindow {
             }
             Setting {
                 icon: "weather-clear-night"; title: "Light or dark"
-                Choice { text: "Dark"; selected: thp.dark; onClicked: thp.scheme = "Twilight" }
-                Choice { text: "Light"; selected: !thp.dark; onClicked: thp.scheme = "TwilightLight" }
+                Choice { text: "Dark"; selected: thp.dark; onClicked: thp.scheme = app.isNeutral(thp.scheme) ? "NeutralDark" : "Twilight" }
+                Choice { text: "Light"; selected: !thp.dark; onClicked: thp.scheme = app.isNeutral(thp.scheme) ? "NeutralLight" : "TwilightLight" }
             }
             Setting {
                 icon: "preferences-desktop-color"; title: "Accent colour"

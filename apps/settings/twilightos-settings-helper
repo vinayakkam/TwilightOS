@@ -186,7 +186,7 @@ signin-sync)
     [ $look = logo ] && rm -f "$d/$u.picture"
     exit 0
     ;;
-theme-set)       apply_scheme "$1" ;;           # Twilight | TwilightLight
+theme-set)       apply_scheme "$1" ;;           # Twilight | TwilightLight | NeutralDark | NeutralLight
 accent-set)
     hex=$(echo "$1" | tr -d '#' | tr 'A-F' 'a-f')
     case "$hex" in [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;; *) echo "bad colour" >&2; exit 2 ;; esac
@@ -211,6 +211,8 @@ wallpaper-set)
             */TwilightOcean/*)     "$0" background ocean sunset ;;
             */TwilightForest/*)    "$0" background forest dawn ;;
             */TwilightCity/*)      "$0" background city night ;;
+            */TwilightLogoLight/*) "$0" background /usr/share/twilightos/scenes/logo-light.png ;;
+            */TwilightLogoDark/*)  "$0" background /usr/share/twilightos/scenes/logo-dark.png ;;
             *)                     "$0" background "$1" ;;
         esac
     else
@@ -264,7 +266,12 @@ dnd-set)
     ;;
 bright-set)      brightnessctl -q set "$([ "$1" -lt 3 ] && echo 3 || echo "$1")%" ;;   # 0 is a black screen on some laptops
 dark-set)
-    if [ "$1" = on ]; then apply_scheme Twilight; else apply_scheme TwilightLight; fi
+    # neutral greys stay neutral
+    case "$(kreadconfig6 --file kdeglobals --group General --key ColorScheme)" in
+        Neutral*) d=NeutralDark; l=NeutralLight ;;
+        *)        d=Twilight; l=TwilightLight ;;
+    esac
+    if [ "$1" = on ]; then apply_scheme $d; else apply_scheme $l; fi
     ;;
 mic-get)
     v=$(wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>/dev/null)
@@ -366,6 +373,8 @@ theme)
         tide)     s=Twilight;      a=94,183,208;  b=ocean; t=sunset ;;
         pine)     s=Twilight;      a=95,211,155;  b=forest; t=dawn ;;
         neon)     s=Twilight;      a=164,107,255; b=city; t=night ;;
+        neutral-light) s=NeutralLight; a=95,107,130;  b=/usr/share/twilightos/scenes/logo-light.png ;;
+        neutral-dark)  s=NeutralDark;  a=174,184,204; b=/usr/share/twilightos/scenes/logo-dark.png ;;
         custom-*)
             f=$(theme_file "$1") && [ -f "$f" ] || { echo "unknown theme" >&2; exit 2; }
             s=$(theme_value scheme "$f"); a=$(theme_value accent "$f"); b=$(theme_value background "$f"); t=$(theme_value time "$f") ;;
@@ -393,7 +402,7 @@ theme-save)
     fi
     f=$(theme_file "$id") || { echo "bad theme" >&2; exit 2; }
     name=$(printf %s "$2" | tr -d '\n\r\t' | sed 's/^ *//; s/ *$//')
-    case "$3" in Twilight|TwilightLight) ;; *) echo "bad scheme" >&2; exit 2 ;; esac
+    case "$3" in Twilight|TwilightLight|NeutralDark|NeutralLight) ;; *) echo "bad scheme" >&2; exit 2 ;; esac
     echo "$4" | grep -qxE '[0-9]{1,3},[0-9]{1,3},[0-9]{1,3}' || { echo "bad accent" >&2; exit 2; }
     case "$6" in auto|dawn|day|sunset|night) ;; *) echo "bad time" >&2; exit 2 ;; esac
     old=$(theme_value background "$f" 2>/dev/null)

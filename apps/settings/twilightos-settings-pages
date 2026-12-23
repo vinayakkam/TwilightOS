@@ -1333,7 +1333,7 @@ def get_updates(arg):
     """arg "check": ask the servers (slow). arg "progress": only how far an update is."""
     res = {"running": _update_running(), "live": os.path.isdir("/run/archiso"),
            # the running kernel's modules are gone once a newer kernel is installed
-           "restart": not os.path.isdir("/usr/lib/modules/" + os.uname().release)}
+           "restart": not os.path.isdir("/usr/lib/modules/" + os.uname().release) or desktop_updated()}
     if res["running"]:
         step = ""
         try:
@@ -1368,6 +1368,16 @@ def get_updates(arg):
     apps = out("flatpak", "remote-ls", "--updates", "--app", "--columns=name", timeout=60) if have("flatpak") else ""
     res["apps"] = [a for a in apps.splitlines() if a.strip()]
     return res
+
+
+def desktop_updated():
+    """A new TwilightOS version was installed since this PC started: the desktop still runs the old one."""
+    try:
+        with open("/proc/uptime") as f:
+            started = time.time() - float(f.read().split()[0])
+        return any(os.path.getmtime(p) > started for p in glob.glob("/var/lib/pacman/local/twilightos-desktop-*"))
+    except OSError:
+        return False
 
 
 def set_updates(key, args):

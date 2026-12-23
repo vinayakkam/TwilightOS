@@ -28,7 +28,8 @@ def main():
     n = len(d.get("packages", [])) + len(d.get("apps", []))
     if not n:
         return
-    text = "1 update is ready to install." if n == 1 else "%d updates are ready to install." % n
+    release = next((p["new"].rsplit("-", 1)[0] for p in d.get("packages", []) if p["name"] == "twilightos-desktop"), "")
+    text = "TwilightOS %s is ready to install." % release if release else "1 update is ready to install." if n == 1 else "%d updates are ready to install." % n
     try:
         p = subprocess.run(["notify-send", "-a", "TwilightOS Update", "-i", "system-software-update", "-t", "20000",
                             "--action=open=Show updates", "Updates available", text], capture_output=True, text=True, timeout=600)
