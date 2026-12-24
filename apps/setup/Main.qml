@@ -122,8 +122,10 @@ QQC2.ApplicationWindow {
             const m = out.match(/zoneinfo\/(.+)$/m);
             if (m) app.timezone = m[1];
         });
+        sh.run("findmnt -no SOURCE /run/archiso/bootmnt", out => app.fromDisc = /^\/dev\/sr/.test(out));
         loadDisks();
     }
+    property bool fromDisc: false
     function loadDisks() {
         disksLoaded = false;
         sh.run("sudo -n " + backend + " --list-disks", out => {
@@ -684,7 +686,7 @@ QQC2.ApplicationWindow {
                         Text { anchors.centerIn: parent; text: "✓"; color: app.accentText; font.pixelSize: 36; font.weight: Font.Bold }
                     }
                     Heading { text: "TwilightOS is installed"; horizontalAlignment: Text.AlignHCenter }
-                    Body { text: "Remove the installation media, then restart to start using your new PC. Sign in as " + userField.text + "."; horizontalAlignment: Text.AlignHCenter }
+                    Body { text: (app.fromDisc ? "The disc comes out by itself when you restart." : "Restart, and take the USB stick out as soon as the screen goes dark, or Setup will start again.") + " Then sign in as " + userField.text + "."; horizontalAlignment: Text.AlignHCenter }
                     Body {
                         visible: app.option !== null
                         text: "Choose a system in the menu each time the PC starts."

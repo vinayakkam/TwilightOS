@@ -385,6 +385,8 @@ EOF
     progress 99 "Finishing up"
     trap - ERR
     cleanup
+    # started from a disc: system-shutdown/twilightos-eject opens the drive on restart
+    findmnt -no SOURCE /run/archiso/bootmnt 2>/dev/null | grep -xE '/dev/sr[0-9]+' > "$STATE/eject" || true
     progress 100 "TwilightOS is installed"
 }
 

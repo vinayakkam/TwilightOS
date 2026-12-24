@@ -1,0 +1,7 @@
+#!/bin/sh
+# Live session only. After an install, open the disc drive as the last thing before restarting, so
+# the PC starts the new system and not Setup again. Nothing is read from the disc after this.
+[ "$1" = reboot ] && [ -s /run/twilightos-install/eject ] || exit 0
+read -r drive < /run/twilightos-install/eject
+eject -i off "$drive" 2>/dev/null
+exec eject -m -s "$drive" 2>/dev/null
