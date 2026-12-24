@@ -798,10 +798,21 @@ def set_effects(key, args):
         notify_kglobal(3)
     elif key in EFFECTS:
         wc("kwinrc", "Plugins", EFFECTS[key], "true" if b(args[0]) else "false")
+        if key == "magiclamp":
+            # KWin's own minimise animation (squash) takes over unless it is off, and a
+            # reconfigure alone doesn't swap two effects of the same kind
+            wc("kwinrc", "Plugins", "squashEnabled", "false" if b(args[0]) else "true")
+            old, new = ("squash", "magiclamp") if b(args[0]) else ("magiclamp", "squash")
+            effects = ["qdbus6", "org.kde.KWin", "/Effects"]
+            run(*effects, "org.kde.kwin.Effects.unloadEffect", old)
+            run(*effects, "org.kde.kwin.Effects.loadEffect", new)
     else:
         return fail("unknown")
     kwin_reconfigure()
     return ok()
+
+
+LAMPS = "kwin4_decoration_qml_twilightos"
 
 
 def get_windows(_):
@@ -811,6 +822,7 @@ def get_windows(_):
             "snap": b(rc("kwinrc", "Windows", "ElectricBorderTiling", "true")),
             "doubleClick": rc("kwinrc", "Windows", "TitlebarDoubleClickCommand", "Maximize"),
             "buttonsLeft": "X" in left,
+            "lamps": rc("kwinrc", "org.kde.kdecoration2", "theme", "Breeze") == LAMPS,
             "borderless": b(rc("kwinrc", "Windows", "BorderlessMaximizedWindows", "false"))}
 
 
@@ -827,11 +839,49 @@ def set_windows(key, args):
     elif key == "buttonsLeft":
         wc("kwinrc", "org.kde.kdecoration2", "ButtonsOnLeft", "XIA" if b(v) else "")
         wc("kwinrc", "org.kde.kdecoration2", "ButtonsOnRight", "" if b(v) else "IAX")
+    elif key == "lamps":
+        # KWin reads the file after each write: the theme has to be there before its engine asks
+        keys = [("theme", LAMPS), ("library", "org.kde.kwin.aurorae")] if b(v) else [("library", "org.kde.breeze"), ("theme", "Breeze")]
+        for k, val in keys:
+            wc("kwinrc", "org.kde.kdecoration2", k, val)
     elif key == "borderless":
         wc("kwinrc", "Windows", "BorderlessMaximizedWindows", "true" if b(v) else "false")
     else:
         return fail("unknown")
     kwin_reconfigure()
+    return ok()
+
+
+TERMINAL_FONT = "JetBrains Mono"
+
+
+def terminal_profile():
+    return os.path.expanduser("~/.local/share/konsole/TwilightOS.profile")
+
+
+def get_terminal(_):
+    mine = terminal_profile()
+    f = rc(mine if os.path.exists(mine) else "/usr/share/konsole/TwilightOS.profile", "Appearance", "Font", "").split(",")
+    return {"greeting": b(rc("twilightosrc", "Terminal", "Greeting", "true")),
+            "size": int(float(f[1])) if len(f) > 1 and f[1] else 11}
+
+
+def set_terminal(key, args):
+    if key == "greeting":
+        wc("twilightosrc", "Terminal", "Greeting", "true" if b(args[0]) else "false")
+    elif key == "size" and args[0] in ("10", "11", "12", "14", "16"):
+        # the user's own copy of the profile; the neutral one takes its font from it
+        mine = terminal_profile()
+        if not os.path.exists(mine):
+            os.makedirs(os.path.dirname(mine), exist_ok=True)
+            shutil.copyfile("/usr/share/konsole/TwilightOS.profile", mine)
+        f = rc(mine, "Appearance", "Font", "").split(",")
+        if len(f) < 3:
+            f = [TERMINAL_FONT, "11", "-1", "5", "400", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "1"]
+        f[1] = args[0]
+        wc(mine, "Appearance", "Font", ",".join(f))
+    else:
+        return fail("unknown")
     return ok()
 
 
@@ -1408,7 +1458,7 @@ PAGES = {
     "touchpad": (lambda a: get_input("touchpad"), set_input), "keyboard": (get_keyboard, set_keyboard),
     "printers": (get_printers, set_printers), "phone": (get_phone, set_phone), "network": (get_network, set_network),
     "vpn": (get_vpn, set_vpn), "proxy": (get_proxy, set_proxy), "fonts": (get_fonts, set_fonts),
-    "icons": (get_icons, set_icons), "effects": (get_effects, set_effects), "windows": (get_windows, set_windows),
+    "icons": (get_icons, set_icons), "effects": (get_effects, set_effects), "windows": (get_windows, set_windows), "terminal": (get_terminal, set_terminal),
     "search": (get_search, set_search), "corners": (get_corners, set_corners), "defaults": (get_defaults, set_defaults),
     "startup": (get_startup, set_startup), "accounts": (get_accounts, set_accounts), "firewall": (get_firewall, set_firewall),
     "wallet": (get_wallet, set_wallet), "permissions": (get_permissions, set_permissions),

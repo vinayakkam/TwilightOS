@@ -703,7 +703,7 @@ QQC2.ApplicationWindow {
                             ["keyboard", "bluetooth", "layout language typing repeat num lock"], ["printers", "bluetooth", "print scanner"], ["phone", "bluetooth", "android iphone kde connect"],
                             ["network", "network", "ip address dns metered static mac"], ["vpn", "network", "wireguard openvpn"], ["proxy", "network", ""],
                             ["theme", "personalisation", "custom make create own colours look"], ["start", "personalisation", "launcher scene sky favourites folders icon size greeting"], ["fonts", "personalisation", "text size"], ["icons", "personalisation", ""], ["effects", "personalisation", "animation blur transparency wobbly"],
-                            ["windows", "personalisation", "snap title bar buttons focus maximise"], ["search", "taskbar", "krunner find"], ["corners", "taskbar", "overview hot corner gestures"],
+                            ["windows", "personalisation", "snap title bar buttons lamps traffic light focus maximise"], ["terminal", "personalisation", "konsole console command line shell greeting logo font size"], ["search", "taskbar", "krunner find"], ["corners", "taskbar", "overview hot corner gestures"],
                             ["defaults", "apps", "browser email player file types association open with"], ["startup", "apps", "autostart sign in boot"],
                             ["you", "accounts", "password picture name change"], ["signin", "accounts", "lock automatic login"], ["users", "accounts", "add person family account"],
                             ["firewall", "privacy", "security ufw"], ["wallet", "privacy", "kwallet keys saved passwords"], ["permissions", "privacy", "flatpak camera files"],
@@ -1215,6 +1215,7 @@ QQC2.ApplicationWindow {
                     Setting { icon: "preferences-desktop-icons"; title: "Icons"; subtitle: "Colourful, or in the accent colour"; chevron: true; onClicked: app.go("icons") }
                     Setting { icon: "preferences-desktop-effects"; title: "Effects and animations"; subtitle: "Blur, window animations"; chevron: true; onClicked: app.go("effects") }
                     Setting { icon: "preferences-system-windows"; title: "Window behaviour"; subtitle: "Snapping, focus, title bar buttons"; chevron: true; onClicked: app.go("windows") }
+                    Setting { icon: "utilities-terminal"; title: "Terminal"; subtitle: "Greeting, text size"; chevron: true; onClicked: app.go("terminal") }
                 }
 
                 // ===== Taskbar =====
@@ -1586,7 +1587,7 @@ QQC2.ApplicationWindow {
         about: "About", display: "Display", sound: "Sound", notifications: "Notifications", power: "Screen and sleep",
         bluetooth: "Bluetooth devices", mouse: "Mouse", touchpad: "Touchpad", keyboard: "Keyboard", printers: "Printers",
         phone: "Phone link", network: "Network properties", vpn: "VPN", proxy: "Proxy", start: "Start menu", theme: "Your theme", fonts: "Fonts", icons: "Icons",
-        effects: "Effects and animations", windows: "Window behaviour", search: "Search", corners: "Hot corners",
+        effects: "Effects and animations", windows: "Window behaviour", terminal: "Terminal", search: "Search", corners: "Hot corners",
         defaults: "Default apps", startup: "Startup apps", you: "Your info", signin: "Sign-in options", users: "Other users",
         firewall: "Firewall", wallet: "Passwords and keys", permissions: "App permissions", datetime: "Date & time",
         language: "Language & region", access: "Accessibility"
@@ -1595,7 +1596,7 @@ QQC2.ApplicationWindow {
         about: aboutPage, display: displayPage, sound: soundPage, notifications: notifyPage, power: powerPage,
         bluetooth: btPage, mouse: mousePage, touchpad: touchpadPage, keyboard: keyboardPage, printers: printersPage,
         phone: phonePage, network: networkPage, vpn: vpnPage, proxy: proxyPage, start: startPage, theme: themePage, fonts: fontsPage, icons: iconsPage,
-        effects: effectsPage, windows: windowsPage, search: searchPage, corners: cornersPage, defaults: defaultsPage,
+        effects: effectsPage, windows: windowsPage, terminal: terminalPage, search: searchPage, corners: cornersPage, defaults: defaultsPage,
         startup: startupPage, you: youPage, signin: signinPage, users: usersPage, firewall: firewallPage,
         wallet: walletPage, permissions: permissionsPage, datetime: datetimePage, language: languagePage, access: accessPage
     })
@@ -2445,6 +2446,22 @@ QQC2.ApplicationWindow {
     }
 
     Component {
+        id: terminalPage
+        SubPage {
+            id: term
+            pageId: "terminal"
+            Setting { icon: "utilities-terminal"; title: "Show the system summary"; subtitle: "The logo and PC details when a terminal opens"
+                Toggle { on: !!term.d.greeting; onToggled: (v) => term.set("greeting", [v]) } }
+            Setting { icon: "preferences-desktop-font"; title: "Text size"; subtitle: "For terminals you open from now on"
+                Repeater {
+                    model: [10, 11, 12, 14, 16]
+                    delegate: Choice { required property int modelData; text: String(modelData); selected: term.d.size === modelData
+                                       onClicked: term.set("size", [modelData]) }
+                } }
+            Sub { text: "Colours follow your theme and accent colour." ; Layout.leftMargin: 4 }
+        }
+    }
+    Component {
         id: windowsPage
         SubPage {
             id: wn
@@ -2459,6 +2476,9 @@ QQC2.ApplicationWindow {
             Setting { icon: "window"; title: "Double-click a title bar to"
                 Pick { options: [["Maximize", "Maximise"], ["Minimize", "Minimise"], ["Shade", "Roll up"], ["Nothing", "Do nothing"]]
                        current: wn.d.doubleClick; onPicked: (v) => wn.set("doubleClick", [v]) } }
+            Setting { icon: "window-close"; title: "Window buttons"
+                Choice { text: "Lines"; selected: wn.d.lamps === false; onClicked: wn.set("lamps", [false]) }
+                Choice { text: "Lamps"; selected: !!wn.d.lamps; onClicked: wn.set("lamps", [true]) } }
             Setting { icon: "window-close"; title: "Window buttons on the left"; subtitle: "Close, minimise and maximise on the left, like macOS"
                 Toggle { on: !!wn.d.buttonsLeft; onToggled: (v) => wn.set("buttonsLeft", [v]) } }
             Setting { icon: "window-maximize"; title: "Hide title bars of maximised windows"

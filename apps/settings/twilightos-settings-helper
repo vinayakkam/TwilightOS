@@ -39,6 +39,30 @@ apply_scheme() {
     fi
     kwriteconfig6 --file kdeglobals --group General --key ColorScheme none
     plasma-apply-colorscheme "$s" >/dev/null 9>&- || kwriteconfig6 --file kdeglobals --group General --key ColorScheme "$s"
+    terminal_sync "$s"
+}
+
+# terminal_sync [scheme]: the terminal takes the theme's colours, open windows included. It stays
+# dark in light themes. A profile the user made is left alone.
+terminal_sync() {
+    s=${1:-$(kreadconfig6 --file kdeglobals --group General --key ColorScheme --default Twilight)}
+    case "$s" in
+        Neutral*) f=TwilightOS-NeutralDark; n="TwilightOS Neutral Dark" ;;
+        *)        f=TwilightOS;             n="TwilightOS" ;;
+    esac
+    case "$(kreadconfig6 --file konsolerc --group "Desktop Entry" --key DefaultProfile)" in
+        ""|TwilightOS.profile|TwilightOS-*.profile)
+            kwriteconfig6 --file konsolerc --group "Desktop Entry" --key DefaultProfile "$f.profile" ;;
+    esac
+    # Dolphin and Kate have terminals too
+    for k in $(qdbus6 2>/dev/null | grep -oE 'org\.kde\.(konsole|dolphin|kate)-[0-9]+'); do
+        for o in $(qdbus6 "$k" 2>/dev/null | grep -E '^/Sessions/[0-9]+$'); do
+            case "$(qdbus6 "$k" "$o" org.kde.konsole.Session.profile 2>/dev/null)" in
+                "$n") ;;
+                TwilightOS*) qdbus6 "$k" "$o" org.kde.konsole.Session.setProfile "$n" >/dev/null 2>&1 ;;
+            esac
+        done
+    done
 }
 
 # ---------------- backgrounds ----------------
@@ -188,6 +212,7 @@ signin-sync)
     [ $look = logo ] && rm -f "$d/$u.picture"
     exit 0
     ;;
+terminal-sync)   terminal_sync ;;
 theme-set)       apply_scheme "$1" ;;           # Twilight | TwilightLight | NeutralDark | NeutralLight
 accent-set)
     hex=$(echo "$1" | tr -d '#' | tr 'A-F' 'a-f')
