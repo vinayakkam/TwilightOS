@@ -16,7 +16,7 @@ Decoration {
     readonly property color base: Kirigami.Theme.backgroundColor
     readonly property color ink: decoration.client.active ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor
     readonly property bool pale: base.hslLightness > 0.5
-    readonly property color off: pale ? Qt.darker(base, 1.18) : Qt.lighter(base, 1.9)
+    readonly property color off: Qt.tint(base, Qt.rgba(ink.r, ink.g, ink.b, 0.24))
     readonly property color edge: pale ? Qt.rgba(0, 0, 0, 0.18) : Qt.rgba(1, 1, 1, 0.13)
 
     DecorationOptions {
