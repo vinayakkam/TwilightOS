@@ -151,11 +151,12 @@ and sign-in screen. Pick one in **Settings › Personalisation**, or choose *Mak
 ### Quick Settings and notifications
 
 **Win+A** (or a click on the network/volume icons) opens Quick Settings:
-- **Toggles:** Wi-Fi, Bluetooth, Airplane mode, Night light, Do not disturb and Dark mode.
+- **Toggles:** Wi-Fi, Bluetooth, Airplane mode, Night light, Do not disturb, Dark mode
+  and Keep awake (no sleep or screen lock until you turn it off).
 - **Wi-Fi networks:** the arrow on the Wi-Fi tile lists them. Click one, type its password
   and connect, all inside the panel.
 - **Sliders:** volume and brightness.
-- **Footer:** battery status, plus buttons for Settings and Power.
+- **Footer:** battery status, plus buttons for a screenshot, Lock, Settings and Power.
 
 The bell opens notification history.
 
@@ -185,7 +186,7 @@ the app, and changes apply immediately:
 | **System** | Display (resolution, refresh rate, scale, orientation, multiple screens), night light, sound (outputs, inputs, per-app volume), notifications (Do not disturb, pop-up position and timing), screen and sleep, power button and lid, storage clean-up, device name and specs |
 | **Bluetooth & devices** | Pair, connect and remove Bluetooth devices; mouse and touchpad (speed, precision, natural scrolling, tap to click); keyboard layouts and repeat; printers; phone link (KDE Connect) |
 | **Network & internet** | Wi-Fi (connect with a password right there), airplane mode, connection properties (automatic connect, metered, static IP, DNS), VPN (WireGuard and OpenVPN files), proxy |
-| **Personalisation** | Themes and your own custom themes, dark or light, accent colour, background, Start menu, fonts, icons, animations and effects, window behaviour (snapping, focus, buttons on the left) |
+| **Personalisation** | Themes and your own custom themes, dark or light, accent colour, background, Start menu, fonts, icons, animations and effects, window behaviour (snapping, focus, line or lamp buttons, on the right or the left), terminal |
 | **Taskbar** | Floating top bar, dock behaviour, what search finds, hot corners |
 | **Apps** | Default apps (browser, email, files, photos, PDF, music, video, documents, terminal), startup apps, Windows apps (installs Wine with one click) |
 | **Accounts** | Your name, picture and password; sign-in options (auto-lock, password after sleep, automatic sign-in); add, remove and promote other users |
@@ -220,12 +221,21 @@ firewall, printers) ask for your password through the standard system prompt.
 
 ### Files and terminal
 
-Dolphin with TwilightOS folder icons, and Konsole with the Twilight colour scheme and a
-TwilightOS greeting (fastfetch).
+Dolphin with TwilightOS folder icons, and Konsole in the theme's dark colours. The terminal's
+logo, summary and prompt use your accent colour; the prompt shows the git branch and turns red
+after a command that failed. Settings › Personalisation › Terminal has the text size and turns
+the summary off.
 
 | Files | Terminal |
 |---|---|
 | ![Files](docs/screenshots/files.jpg) | ![Terminal](docs/screenshots/terminal.jpg) |
+
+### Window buttons
+
+Plain lines, or amber, green and red lamps, on the right or the left:
+**Settings › Personalisation › Window behaviour**.
+
+![Lamp window buttons](docs/screenshots/lamps.jpg)
 
 ### Light mode
 
