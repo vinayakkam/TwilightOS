@@ -346,7 +346,7 @@ PlasmoidItem {
                 Layout.fillWidth: true
                 spacing: 10
                 Rectangle { width: 6; height: 6; radius: 3; color: index === 0 ? root.accent : Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.3) }
-                Text { text: modelData.name; color: root.textColor; font.family: "Inter"; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
+                Text { text: modelData.name; textFormat: Text.PlainText; color: root.textColor; font.family: "Inter"; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
                 Text { text: modelData.cpu; color: root.textColor; font.family: "Inter"; font.pixelSize: 12; font.features: { "tnum": 1 }; Layout.preferredWidth: 48; horizontalAlignment: Text.AlignRight }
                 Text { text: modelData.mem; color: root.subtext; font.family: "Inter"; font.pixelSize: 12; font.features: { "tnum": 1 }; Layout.preferredWidth: 70; horizontalAlignment: Text.AlignRight }
             }

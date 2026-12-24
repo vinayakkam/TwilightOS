@@ -238,7 +238,7 @@ install_system() {
           "$TARGET"/usr/local/bin/{twilightos-live-user,twilightos-memreport,twilightos-install,twilightos-disks,twilightos-setup,choose-mirror,Installation_guide,livecd-sound} \
           "$TARGET"/usr/share/applications/org.twilightos.setup.desktop \
           "$TARGET"/root/.automated_script.sh "$TARGET"/root/.zlogin
-    rm -rf "$TARGET"/usr/share/twilightos/setup "$TARGET"/etc/systemd/system/etc-pacman.d-gnupg.mount
+    rm -rf "$TARGET"/version "$TARGET"/usr/lib/systemd/system-shutdown/twilightos-eject "$TARGET"/usr/share/twilightos/setup "$TARGET"/etc/systemd/system/etc-pacman.d-gnupg.mount
     cat > "$TARGET/etc/sddm.conf.d/10-twilightos.conf" <<'EOF'
 [Theme]
 Current=twilightos
@@ -385,6 +385,8 @@ EOF
     progress 99 "Finishing up"
     trap - ERR
     cleanup
+    # started from a disc: system-shutdown/twilightos-eject opens the drive on restart
+    findmnt -no SOURCE /run/archiso/bootmnt 2>/dev/null | grep -xE '/dev/sr[0-9]+' > "$STATE/eject" || true
     progress 100 "TwilightOS is installed"
 }
 

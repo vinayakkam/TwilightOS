@@ -39,6 +39,30 @@ apply_scheme() {
     fi
     kwriteconfig6 --file kdeglobals --group General --key ColorScheme none
     plasma-apply-colorscheme "$s" >/dev/null 9>&- || kwriteconfig6 --file kdeglobals --group General --key ColorScheme "$s"
+    terminal_sync "$s"
+}
+
+# terminal_sync [scheme]: the terminal takes the theme's colours, open windows included. It stays
+# dark in light themes. A profile the user made is left alone.
+terminal_sync() {
+    s=${1:-$(kreadconfig6 --file kdeglobals --group General --key ColorScheme --default Twilight)}
+    case "$s" in
+        Neutral*) f=TwilightOS-NeutralDark; n="TwilightOS Neutral Dark" ;;
+        *)        f=TwilightOS;             n="TwilightOS" ;;
+    esac
+    case "$(kreadconfig6 --file konsolerc --group "Desktop Entry" --key DefaultProfile)" in
+        ""|TwilightOS.profile|TwilightOS-*.profile)
+            kwriteconfig6 --file konsolerc --group "Desktop Entry" --key DefaultProfile "$f.profile" ;;
+    esac
+    # Dolphin and Kate have terminals too
+    for k in $(qdbus6 2>/dev/null | grep -oE 'org\.kde\.(konsole|dolphin|kate)-[0-9]+'); do
+        for o in $(qdbus6 "$k" 2>/dev/null | grep -E '^/Sessions/[0-9]+$'); do
+            case "$(qdbus6 "$k" "$o" org.kde.konsole.Session.profile 2>/dev/null)" in
+                "$n") ;;
+                TwilightOS*) qdbus6 "$k" "$o" org.kde.konsole.Session.setProfile "$n" >/dev/null 2>&1 ;;
+            esac
+        done
+    done
 }
 
 # ---------------- backgrounds ----------------
@@ -110,7 +134,7 @@ net-status)
     echo "airplane=$(airplane)"
     echo "wifi=$(nmcli radio wifi 2>/dev/null)"
     echo "wwan=$(nmcli radio wwan 2>/dev/null)"
-    c=$(nmcli -t -e no -f TYPE,STATE,CONNECTION dev 2>/dev/null | grep ':connected:' | head -n1)
+    c=$(nmcli -t -e no -f TYPE,STATE,CONNECTION dev 2>/dev/null | grep -E '^(ethernet|wifi):connected:' | head -n1)
     echo "type=$(echo "$c" | cut -d: -f1)"
     echo "connection=$(echo "$c" | cut -d: -f3-)"
     ;;
@@ -188,6 +212,7 @@ signin-sync)
     [ $look = logo ] && rm -f "$d/$u.picture"
     exit 0
     ;;
+terminal-sync)   terminal_sync ;;
 theme-set)       apply_scheme "$1" ;;           # Twilight | TwilightLight | NeutralDark | NeutralLight
 accent-set)
     hex=$(echo "$1" | tr -d '#' | tr 'A-F' 'a-f')
@@ -239,7 +264,7 @@ qs-status)
     # everything Quick Settings shows, in one call
     echo "airplane=$(airplane)"
     echo "wifi=$(nmcli radio wifi 2>/dev/null)"
-    c=$(nmcli -t -e no -f TYPE,STATE,CONNECTION dev 2>/dev/null | grep ':connected:' | head -n1)
+    c=$(nmcli -t -e no -f TYPE,STATE,CONNECTION dev 2>/dev/null | grep -E '^(ethernet|wifi):connected:' | head -n1)
     echo "type=$(echo "$c" | cut -d: -f1)"
     echo "conn=$(echo "$c" | cut -d: -f3-)"
     echo "signal=$(nmcli -t -f IN-USE,SIGNAL dev wifi list --rescan no 2>/dev/null | awk -F: '$1=="*"{print $2; exit}')"
@@ -250,12 +275,23 @@ qs-status)
     echo "night=$(kreadconfig6 --file kwinrc --group NightColor --key Active --default false)"
     case "$(kreadconfig6 --file plasmanotifyrc --group DoNotDisturb --key Until)" in 2099*) echo "dnd=on" ;; *) echo "dnd=off" ;; esac
     echo "scheme=$(kreadconfig6 --file kdeglobals --group General --key ColorScheme --default Twilight)"
+    systemctl --user --quiet is-active twilightos-awake.service && echo "awake=on" || echo "awake=off"
     command -v brightnessctl >/dev/null && [ -n "$(ls /sys/class/backlight 2>/dev/null)" ] \
         && echo "bright=$(brightnessctl -m 2>/dev/null | cut -d, -f4 | tr -d '%')"
     b=$(ls /sys/class/power_supply 2>/dev/null | grep -m1 '^BAT')
     if [ -n "$b" ]; then
         echo "battery=$(cat /sys/class/power_supply/$b/capacity)"
         echo "charging=$(cat /sys/class/power_supply/$b/status)"
+    fi
+    ;;
+awake-set)
+    # no sleep, screen lock or screen off until it is switched off again or the user signs out
+    if [ "$1" = on ]; then
+        systemctl --user --quiet is-active twilightos-awake.service ||
+            systemd-run --user --quiet --collect --unit=twilightos-awake -p PartOf=graphical-session.target \
+                kde-inhibit --power --screenSaver sleep infinity
+    else
+        systemctl --user stop twilightos-awake.service
     fi
     ;;
 dnd-set)

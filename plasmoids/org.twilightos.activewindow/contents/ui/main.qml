@@ -86,6 +86,7 @@ PlasmoidItem {
             Text {
                 id: name
                 text: root.hasWindow ? root.appName : "Desktop"
+                textFormat: Text.PlainText
                 color: root.hasWindow ? root.textColor : root.subtext
                 font.family: "Inter"
                 font.pixelSize: 13
@@ -96,6 +97,7 @@ PlasmoidItem {
             Text {
                 visible: root.hasWindow && root.winTitle !== ""
                 text: root.winTitle
+                textFormat: Text.PlainText      // a web page may put tags in its title
                 color: root.subtext
                 font.family: "Inter"
                 font.pixelSize: 13

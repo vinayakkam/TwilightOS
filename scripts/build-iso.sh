@@ -209,7 +209,11 @@ install -Dm644 "$REPO/theme/terminal/fastfetch.jsonc" "$AIR/usr/share/twilightos
 sed -i "s/@VERSION@/$VERSION/" "$AIR/usr/share/twilightos/terminal/fastfetch.jsonc"
 install -Dm644 "$REPO/theme/terminal/twilightos-logo.txt" "$AIR/usr/share/twilightos/terminal/twilightos-logo.txt"
 install -Dm755 "$REPO/theme/terminal/twilightos-shell" "$AIR/usr/local/bin/twilightos-shell"
-install -Dm644 "$REPO/theme/terminal/TwilightOS.profile" "$AIR/usr/share/konsole/TwilightOS.profile"
+install -Dm644 "$REPO/theme/terminal/twilightos-logo.svg" "$AIR/usr/share/twilightos/terminal/twilightos-logo.svg"
+install -Dm644 "$REPO/theme/terminal/bashrc" "$AIR/usr/share/twilightos/terminal/bashrc"
+install -Dm644 -t "$AIR/usr/share/konsole" "$REPO"/theme/terminal/*.profile "$REPO"/theme/terminal/*.colorscheme
+install -d "$AIR/usr/share/kwin/decorations"
+cp -r "$REPO/theme/decoration/." "$AIR/usr/share/kwin/decorations/"
 
 WP="$AIR/usr/share/wallpapers/TwilightOS"
 install -d "$WP/contents/images"

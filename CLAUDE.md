@@ -217,6 +217,18 @@ Other systems in the boot menu (2026-12-23):
 - It works on other distros too: `scripts/find-other-systems.sh` (one command, needs main pushed).
 - Test disk: `out/vmtools/cachydisk.sh` makes /dev/sdb a bootable CachyOS-like system.
 
+Terminal, lamp buttons, conveniences (2026-12-24):
+- Owner: no Rust parts for now, nothing that adds bloat, no light terminal. Memory goal of 500 MB is long term.
+- Terminal: Konsole keeps profiles it has read, so themes switch between two shipped ones (`TwilightOS`,
+  `TwilightOS Neutral Dark`, `terminal_sync` in the helper), open windows included. The accent only reaches the greeting
+  and the prompt (`twilightos-shell` -> `TWILIGHTOS_ACCENT`). The logo is an SVG shown with the kitty graphics protocol,
+  cached in `~/.cache/twilightos`; characters elsewhere. A profile switch clears pictures from open terminals.
+- Lamp buttons: `theme/decoration/kwin4_decoration_qml_twilightos` (Aurorae QML, off by default: it costs KWin memory).
+  Write kwinrc `theme` before `library`. `DecorationOptions` colours go stale after a scheme change; Kirigami.Theme's don't.
+- KWin: two effects of one kind (squash, magiclamp) aren't swapped by a reconfigure; unload/load them over D-Bus.
+- QML `Text` showing names from outside (window titles, networks) needs `textFormat: Text.PlainText`.
+- Live only: `system-shutdown/twilightos-eject` opens the disc drive after an install.
+
 Open:
 - Owner said "rewrite cmd": unclear; ask what they mean.
 - Old Rust install on C: (C:/Users/User/.cargo and .rustup, ~3.3 GB): owner hasn't

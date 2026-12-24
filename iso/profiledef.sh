@@ -29,6 +29,7 @@ file_permissions=(
   ["/usr/local/bin/livecd-sound"]="0:0:755"
   ["/usr/local/bin/twilightos-live-user"]="0:0:755"
   ["/usr/local/bin/twilightos-memreport"]="0:0:755"
+  ["/usr/lib/systemd/system-shutdown/twilightos-eject"]="0:0:755"
   ["/usr/local/bin/twilightos-disks"]="0:0:755"
   ["/usr/local/bin/twilightos-setup"]="0:0:755"
   ["/usr/local/bin/twilightos-install"]="0:0:755"

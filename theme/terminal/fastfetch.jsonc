@@ -4,19 +4,10 @@
     "logo": {
         "type": "file",
         "source": "/usr/share/twilightos/terminal/twilightos-logo.txt",
-        "color": {
-            "1": "38;2;242;104;58",
-            "2": "38;2;247;200;106",
-            "3": "38;2;243;182;81"
-        },
         "padding": { "top": 1, "left": 2, "right": 4 }
     },
     "display": {
         "separator": "  ",
-        "color": {
-            "keys": "38;2;242;104;58",
-            "title": "38;2;243;182;81"
-        },
         "key": { "width": 10 }
     },
     "modules": [
