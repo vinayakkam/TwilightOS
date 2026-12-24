@@ -1,0 +1,10 @@
+{
+    "KPackageStructure": "KWin/Decoration",
+    "KPlugin": {
+        "Authors": [{ "Name": "TwilightOS Project" }],
+        "Description": "Amber, green and red window buttons",
+        "Id": "kwin4_decoration_qml_twilightos",
+        "License": "MIT",
+        "Name": "TwilightOS Lamps"
+    }
+}
