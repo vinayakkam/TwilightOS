@@ -1,0 +1,37 @@
+# TwilightOS terminal, read by its bash. The user's own ~/.bashrc comes first, and everything it
+# sets is kept.
+[ -f ~/.bashrc ] && . ~/.bashrc
+
+# a prompt in the theme's accent colour, red after a command that failed; only instead of the stock one
+if [ "$PS1" = '[\u@\h \W]\$ ' ] || [ "$PS1" = '\s-\v\$ ' ]; then
+    __tw_prompt() {
+        local code=$? sign=${TWILIGHTOS_ACCENT:-38;2;242;104;58} d=$PWD branch=
+        [ $code = 0 ] || sign=31
+        # the git branch, read from the file: no git process for every prompt
+        while [ -n "$d" ]; do
+            if [ -f "$d/.git/HEAD" ]; then
+                read -r branch < "$d/.git/HEAD"
+                case "$branch" in "ref: refs/heads/"*) branch=${branch#ref: refs/heads/} ;; *) branch=${branch:0:7} ;; esac
+                break
+            fi
+            d=${d%/*}
+        done
+        __tw_branch=$branch         # by name in PS1, so nothing in it is run
+        PS1='\[\e[1m\]\w\[\e[0m\]${__tw_branch:+ \[\e[2m\]$__tw_branch\[\e[0m\]} \[\e['$sign'm\]❯\[\e[0m\] '
+        return $code
+    }
+    PROMPT_DIRTRIM=3
+    PROMPT_COMMAND=(__tw_prompt "${PROMPT_COMMAND[@]}")
+fi
+
+# keep more history, from every window, without doubles
+[ "$HISTSIZE" = 500 ] && HISTSIZE=10000 HISTFILESIZE=20000
+[ -z "$HISTCONTROL" ] && HISTCONTROL=ignoreboth:erasedups
+shopt -s histappend checkwinsize
+# type the start of a command, then Up: only commands that begin like that
+bind '"\e[A": history-search-backward' 2>/dev/null
+bind '"\e[B": history-search-forward' 2>/dev/null
+bind 'set completion-ignore-case on' 2>/dev/null
+
+alias ll >/dev/null 2>&1 || alias ll='ls -lh'
+alias la >/dev/null 2>&1 || alias la='ls -lAh'
