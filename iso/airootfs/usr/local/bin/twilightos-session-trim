@@ -13,6 +13,13 @@ if pgrep -u "$(id -u)" -x kdeconnectd >/dev/null 2>&1; then
     fi
 fi
 
+# The magic lamp switch used to leave KWin's own minimise animation on, which then won.
+if [ "$(kreadconfig6 --file kwinrc --group Plugins --key magiclampEnabled)" = true ] &&
+   [ -z "$(kreadconfig6 --file kwinrc --group Plugins --key squashEnabled)" ]; then
+    kwriteconfig6 --file kwinrc --group Plugins --key squashEnabled false
+    qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect squash >/dev/null 2>&1
+fi
+
 # KRunner's file-search helper is only needed while searching.
 pkill -u "$(id -u)" -x baloorunner 2>/dev/null
 exit 0
