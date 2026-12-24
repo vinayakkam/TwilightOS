@@ -134,7 +134,7 @@ net-status)
     echo "airplane=$(airplane)"
     echo "wifi=$(nmcli radio wifi 2>/dev/null)"
     echo "wwan=$(nmcli radio wwan 2>/dev/null)"
-    c=$(nmcli -t -e no -f TYPE,STATE,CONNECTION dev 2>/dev/null | grep ':connected:' | head -n1)
+    c=$(nmcli -t -e no -f TYPE,STATE,CONNECTION dev 2>/dev/null | grep -E '^(ethernet|wifi):connected:' | head -n1)
     echo "type=$(echo "$c" | cut -d: -f1)"
     echo "connection=$(echo "$c" | cut -d: -f3-)"
     ;;
@@ -264,7 +264,7 @@ qs-status)
     # everything Quick Settings shows, in one call
     echo "airplane=$(airplane)"
     echo "wifi=$(nmcli radio wifi 2>/dev/null)"
-    c=$(nmcli -t -e no -f TYPE,STATE,CONNECTION dev 2>/dev/null | grep ':connected:' | head -n1)
+    c=$(nmcli -t -e no -f TYPE,STATE,CONNECTION dev 2>/dev/null | grep -E '^(ethernet|wifi):connected:' | head -n1)
     echo "type=$(echo "$c" | cut -d: -f1)"
     echo "conn=$(echo "$c" | cut -d: -f3-)"
     echo "signal=$(nmcli -t -f IN-USE,SIGNAL dev wifi list --rescan no 2>/dev/null | awk -F: '$1=="*"{print $2; exit}')"
@@ -275,12 +275,23 @@ qs-status)
     echo "night=$(kreadconfig6 --file kwinrc --group NightColor --key Active --default false)"
     case "$(kreadconfig6 --file plasmanotifyrc --group DoNotDisturb --key Until)" in 2099*) echo "dnd=on" ;; *) echo "dnd=off" ;; esac
     echo "scheme=$(kreadconfig6 --file kdeglobals --group General --key ColorScheme --default Twilight)"
+    systemctl --user --quiet is-active twilightos-awake.service && echo "awake=on" || echo "awake=off"
     command -v brightnessctl >/dev/null && [ -n "$(ls /sys/class/backlight 2>/dev/null)" ] \
         && echo "bright=$(brightnessctl -m 2>/dev/null | cut -d, -f4 | tr -d '%')"
     b=$(ls /sys/class/power_supply 2>/dev/null | grep -m1 '^BAT')
     if [ -n "$b" ]; then
         echo "battery=$(cat /sys/class/power_supply/$b/capacity)"
         echo "charging=$(cat /sys/class/power_supply/$b/status)"
+    fi
+    ;;
+awake-set)
+    # no sleep, screen lock or screen off until it is switched off again or the user signs out
+    if [ "$1" = on ]; then
+        systemctl --user --quiet is-active twilightos-awake.service ||
+            systemd-run --user --quiet --collect --unit=twilightos-awake -p PartOf=graphical-session.target \
+                kde-inhibit --power --screenSaver sleep infinity
+    else
+        systemctl --user stop twilightos-awake.service
     fi
     ;;
 dnd-set)

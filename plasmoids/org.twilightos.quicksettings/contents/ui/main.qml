@@ -226,7 +226,7 @@ PlasmoidItem {
                 spacing: 0
                 Layout.fillWidth: true
                 Text { text: tile.label; color: tile.on ? root.accentText : root.textColor; font.family: "Inter"; font.pixelSize: 13; font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.fillWidth: true }
-                Text { text: tile.sub; visible: text !== ""; color: tile.on ? Qt.rgba(root.accentText.r, root.accentText.g, root.accentText.b, 0.85) : root.subtext; font.family: "Inter"; font.pixelSize: 11; elide: Text.ElideRight; Layout.fillWidth: true }
+                Text { text: tile.sub; textFormat: Text.PlainText; visible: text !== ""; color: tile.on ? Qt.rgba(root.accentText.r, root.accentText.g, root.accentText.b, 0.85) : root.subtext; font.family: "Inter"; font.pixelSize: 11; elide: Text.ElideRight; Layout.fillWidth: true }
             }
             Rectangle {
                 visible: tile.moreCmd !== ""
@@ -558,6 +558,14 @@ PlasmoidItem {
                 moreCmd: "twilightos-settings personalisation"
                 onToggled: (value) => { root.set("scheme", /^Neutral/.test(root.st.scheme || "") ? (value ? "NeutralDark" : "NeutralLight") : (value ? "Twilight" : "TwilightLight")); root.act("dark-set " + (value ? "on" : "off")); }
             }
+            Tile {
+                iconName: "brightness-high"
+                label: i18n("Keep awake")
+                sub: on ? i18n("Screen and PC stay on") : ""
+                on: root.st.awake === "on"
+                Layout.columnSpan: root.st.bt !== "none" ? 2 : 1
+                onToggled: (value) => { root.set("awake", value ? "on" : "off"); root.act("awake-set " + (value ? "on" : "off")); }
+            }
         }
 
         SliderRow {
@@ -592,6 +600,8 @@ PlasmoidItem {
             Item { Layout.fillWidth: true }
             Repeater {
                 model: [
+                    { icon: "camera-photo", tip: i18n("Screenshot (Win+Shift+S)"), cmd: "sh -c 'sleep 0.4; exec spectacle -r'" },
+                    { icon: "system-lock-screen", tip: i18n("Lock (Win+L)"), cmd: "loginctl lock-session" },
                     { icon: "configure", tip: i18n("All settings"), cmd: "twilightos-settings" },
                     { icon: "system-shutdown", tip: i18n("Power"), cmd: "dbus-send --session --type=method_call --dest=org.kde.LogoutPrompt /LogoutPrompt org.kde.LogoutPrompt.promptAll" }
                 ]
