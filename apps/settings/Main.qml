@@ -334,6 +334,7 @@ QQC2.ApplicationWindow {
 
     // ================= Components =================
     component Label: Text {
+        textFormat: Text.PlainText      // names come from files, networks and other programs
         color: app.textColor
         font.family: "Inter"
         font.pixelSize: 14

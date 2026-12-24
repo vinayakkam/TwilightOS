@@ -209,6 +209,7 @@ QQC2.ApplicationWindow {
         Layout.fillWidth: true
     }
     component Body: Text {
+        textFormat: Text.PlainText
         color: app.subtext
         font.family: "Inter"
         font.pixelSize: 14
