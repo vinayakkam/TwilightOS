@@ -1,6 +1,47 @@
 #!/bin/bash
-# TwilightOS terminal: greet with the TwilightOS system summary, then hand over to the shell.
-if command -v fastfetch >/dev/null 2>&1; then
-    fastfetch --config /usr/share/twilightos/terminal/fastfetch.jsonc 2>/dev/null
-fi
+# TwilightOS terminal: greet with the TwilightOS system summary in the theme's colours, then hand
+# over to the shell.
+globals=${XDG_CONFIG_HOME:-$HOME/.config}/kdeglobals
+scheme=$(sed -n 's/^ColorScheme=//p' "$globals" 2>/dev/null | head -1)
+accent=$(sed -n 's/^AccentColor=//p' "$globals" 2>/dev/null | head -1)
+
+# this window may have been opened with another theme's colours
+case "$scheme" in
+    Neutral*) want="TwilightOS Neutral Dark" ;;
+    *)        want="TwilightOS" ;;
+esac
+case "${KONSOLE_PROFILE_NAME:-}" in
+    TwilightOS*) [ "$KONSOLE_PROFILE_NAME" = "$want" ] || twilightos-settings-helper terminal-sync ;;
+esac
+
+greet() {
+    command -v fastfetch >/dev/null 2>&1 || return
+    grep -qs '^Greeting=false' "${XDG_CONFIG_HOME:-$HOME/.config}/twilightosrc" && return
+    local r g b key mid soft logo=() dir=${XDG_CACHE_HOME:-$HOME/.cache}/twilightos
+    [[ $accent =~ ^[0-9]+,[0-9]+,[0-9]+$ ]] || accent=242,104,58
+    IFS=, read -r r g b <<< "$accent"
+    # a dark accent has to be lighter to be read on the dark background
+    while [ $((r * 3 + g * 6 + b)) -lt 1350 ]; do
+        r=$((r + (255 - r) / 6)) g=$((g + (255 - g) / 6)) b=$((b + (255 - b) / 6))
+    done
+    accent=$r,$g,$b
+    mid="$((r + (255 - r) * 22 / 100)),$((g + (255 - g) * 22 / 100)),$((b + (255 - b) * 22 / 100))"
+    soft="$((r + (255 - r) * 48 / 100)),$((g + (255 - g) * 48 / 100)),$((b + (255 - b) * 48 / 100))"
+    key="38;2;$r;$g;$b"
+    # Konsole can show a real picture; everywhere else the logo is made of characters
+    if [ -n "${KONSOLE_VERSION:-}" ] && [ -z "${TMUX:-}" ] && command -v rsvg-convert >/dev/null 2>&1; then
+        local pic="$dir/terminal-logo-${accent//,/-}"
+        if [ ! -s "$pic" ]; then
+            mkdir -p "$dir" && rm -f "$dir"/terminal-logo-*
+            { printf '\033_Ga=T,f=100,q=2,c=22,r=10;'
+              sed "s/@ACCENT@/rgb($accent)/g; s/@MID@/rgb($mid)/g; s/@SOFT@/rgb($soft)/g" /usr/share/twilightos/terminal/twilightos-logo.svg |
+                  rsvg-convert -w 400 | base64 -w0
+              printf '\033\\'; } > "$pic.new" && mv "$pic.new" "$pic"
+        fi
+        [ -s "$pic" ] && logo=(--logo-type raw --logo "$pic" --logo-width 22 --logo-height 10)
+    fi
+    fastfetch --config /usr/share/twilightos/terminal/fastfetch.jsonc --color-keys "$key" --color-title "$key" \
+        --logo-color-1 "$key" --logo-color-2 "38;2;${soft//,/;}" "${logo[@]}" 2>/dev/null
+}
+greet
 exec "${SHELL:-/bin/bash}" -i
